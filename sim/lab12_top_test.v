@@ -1,6 +1,7 @@
 `timescale 1ns/1ps
 module lab12_top_test;
-    reg clk100 = 0, sw = 1;
+    reg clk100 = 0;
+    reg [1:0] sw = 2'b01; // SW[0] holds reset, SW[1] is the audio volume switch
     always #5 clk100 = ~clk100;
     wire ps2_clk, ps2_data, led, hs, vs;
     wire [3:0] r, g, b;
@@ -161,7 +162,7 @@ module lab12_top_test;
 
     integer i;
     initial begin
-        #400 sw = 0;
+        #400 sw[0] = 0;
         await_prompt;
         expect_text(127,1,4,"terminal ");
         keys.kbd_sendcode(8'h66); // empty-line backspace preserves the prompt
@@ -230,7 +231,7 @@ module lab12_top_test;
         expect_text((prompt_line-1)%127,1,2,"Hello World!");
         page_key(8'h7d); page_key(8'h7a); page_key(8'h7a);
         await_prompt;
-        sw = 1; repeat (12) @(posedge dut.clk); sw = 0;
+        sw[0] = 1; repeat (12) @(posedge dut.clk); sw[0] = 0;
         prompt_line = 0; await_prompt;
         expect_text(0,3,0,"    ");
         command("fib 10","55",2);

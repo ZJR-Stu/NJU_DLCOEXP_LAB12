@@ -7,7 +7,9 @@ module lab12_mmio #(
     input wire [2:0] memop,
     input wire key_ready,
     input wire [7:0] key_data,
+    input wire audio_ready,
     output wire ram_write, screen_write, first_write, cursor_write, key_pop,
+    output wire audio_write, audio_clear,
     output wire [31:0] cpu_read,
     output reg [3:0] lanes,
     output reg [31:0] aligned
@@ -30,6 +32,8 @@ module lab12_mmio #(
     assign first_write = word_write && address == 32'h00208000;
     assign cursor_write = word_write && address == 32'h00208004;
     assign key_pop = word_write && address == 32'h00300008;
+    assign audio_write = writing && address == 32'h00500000;
+    assign audio_clear = writing && address == 32'h00500004;
 
     // Match the synchronous RAM read latency used by the CPU's MEM stage.
     reg selected_ram;
@@ -40,6 +44,7 @@ module lab12_mmio #(
             32'h00300000: peripheral_data <= {31'b0, key_ready};
             32'h00300004: peripheral_data <= {24'b0, key_data};
             32'h00400000: peripheral_data <= seconds;
+            32'h00500004: peripheral_data <= {31'b0, audio_ready};
             default: peripheral_data <= 0;
         endcase
     end

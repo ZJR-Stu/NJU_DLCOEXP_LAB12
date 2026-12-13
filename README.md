@@ -29,11 +29,12 @@
 | --- | --- |
 | [board](board/) · [lab12.xdc](lab12.xdc) | 板级顶层、时钟、复位和引脚约束 |
 | [rtl/cpu](rtl/cpu/) | RV32I 五级流水线、寄存器堆、前转和暂停 |
-| [rtl/soc](rtl/soc/) | 指令 ROM、数据 RAM、地址译码、计时器 |
+| [rtl/soc](rtl/soc/) | 指令 ROM、数据 RAM、地址译码、跨时钟同步、计时器 |
+| [rtl/audio](rtl/audio/) | 8 位 PWM 音频输出与 22 050 Hz 采样节拍 |
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、字符队列 |
 | [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
-| [sim](sim/) | PS/2 键盘模型和系统级自检 |
+| [sim](sim/) | PS/2 键盘模型、音频单元测试和系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
 
 ## 从源码运行
@@ -70,8 +71,30 @@ make -C firmware
 | `0x00208004` | 位 15 使能显示，位 14 隐藏光标，位 13–7 和 6–0 指定物理行与列 |
 | `0x00300000`、`0x00300004`、`0x00300008` | 键盘就绪、队首数据和出队确认 |
 | `0x00400000` | 32 位运行秒数 |
+| `0x00500000` | 音频样本，写低 8 位，按 22 050 Hz 更新 |
+| `0x00500004` | 音频就绪位，读位 0；写任意值清 0 |
 
 显存每行跨距为 128 格。物理行 0–126 构成环形缓冲区，物理行 127 保存标题。VGA 每次显示 29 行正文，回看时只移动显示起点。具体实现见 [终端驱动](firmware/terminal.c) 和 [VGA 显存控制器](rtl/vga/vga_mmio.v)。
+
+### 音频输出
+
+`AUD_PWM`（A11）由 [audio_mmio.v](rtl/audio/audio_mmio.v) 输出 8 位 PWM，`AUD_SD`（D12）保持高电平使能功放。载波固定 256 个时钟（50 MHz 下 195.3 kHz），样本值只在载波周期的起点更新，所以一个 PWM 周期内的占空比不会变化。每个样本的预算是 `CPU_HZ / AUDIO_HZ` ≈ 2268 个时钟（50 MHz），DSP 必须在这个预算内算完，否则会错过采样节拍、音高被拉低。
+
+采样节奏由模块自己产生：分数累加器按 `CPU_HZ / AUDIO_HZ` 精确得到 22 050 Hz，每个周期把 `0x00500004` 的位 0 置 1；CPU 写 `0x00500000` 后该位自动清 0，写 `0x00500004` 也能清 0。配合 `audio-decoder` 的 `hal_board.c`：
+
+```c
+#define AUDIO_SAMPLE (*(volatile uint32_t *)0x00500000u)
+#define AUDIO_READY  (*(volatile uint32_t *)0x00500004u)
+
+void hal_publish(uint8_t sample)
+{
+    while (!(AUDIO_READY & 1u)) { }
+    AUDIO_SAMPLE = sample;
+    AUDIO_READY = 0;
+}
+```
+
+样本是无符号 8 位，128 为静音中点。`SW[1]` 拨到 1 时正常输出，拨到 0 时输出固定中点静音；该开关经两级同步，且只在载波周期起点生效，切换不会撕裂 PWM 波形。
 
 ### 存储器容量
 

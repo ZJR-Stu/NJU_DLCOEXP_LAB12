@@ -1,14 +1,17 @@
 `timescale 1ns/1ps
 module lab12_top #(
     parameter integer TIMER_HZ = 25000000,
+    parameter integer CPU_HZ = 50000000,  // clocks the audio sample tick
+    parameter integer AUDIO_HZ = 22050,   // wav sample rate
     parameter integer ROM_WORDS = 65536, // 256 KiB instruction memory
     parameter integer RAM_WORDS = 32768  // 128 KiB data memory
 )(
     input wire CLK100MHZ, PS2_CLK, PS2_DATA,
-    input wire [0:0] SW,
+    input wire [1:0] SW,
     output wire [0:0] LED,
     output wire [3:0] VGA_R, VGA_G, VGA_B,
-    output wire VGA_HS, VGA_VS
+    output wire VGA_HS, VGA_VS,
+    output wire AUD_PWM, AUD_SD
 );
     // divider[0] clocks the CPU at 50 MHz, divider[1] keeps the peripherals at 25 MHz.
     reg [1:0] divider = 0;
@@ -31,6 +34,7 @@ module lab12_top #(
     wire store, ram_write, screen_write, first_write, cursor_write, key_pop;
     wire key_ready, key_ready_cpu;
     wire [7:0] key_data, key_data_cpu;
+    wire audio_write, audio_clear, audio_ready;
     wire [3:0] lanes;
     wire [31:0] aligned;
     wire [6:0] first_row;
@@ -48,8 +52,15 @@ module lab12_top #(
     lab12_mmio #(.RAM_ADDR_BITS(RAM_ADDR_BITS)) bus(.clk(clk), .reset(reset), .store(store), .address(address),
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready_cpu),
-        .key_data(key_data_cpu), .ram_write(ram_write), .screen_write(screen_write),
+        .key_data(key_data_cpu), .audio_ready(audio_ready),
+        .audio_write(audio_write), .audio_clear(audio_clear),
+        .ram_write(ram_write), .screen_write(screen_write),
         .first_write(first_write), .cursor_write(cursor_write), .key_pop(key_pop), .cpu_read(read_data));
+    // The amplifier only needs its shutdown pin pulled high; SW[1] mutes in hardware.
+    audio_mmio #(.CLOCK_HZ(CPU_HZ), .SAMPLE_HZ(AUDIO_HZ)) audio(
+        .clk(clk), .reset(reset), .sample_write(audio_write), .ready_clear(audio_clear),
+        .sample(aligned[7:0]), .volume(SW[1]), .ready(audio_ready), .pwm(AUD_PWM));
+    assign AUD_SD = 1'b1;
 
     // The keyboard, timer and display stay on the 25 MHz clock; only these few signals cross.
     lab12_cdc cdc(.clk(clk), .reset(reset),
