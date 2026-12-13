@@ -122,10 +122,10 @@ module lab12_top_test;
         end
     endtask
 
-    // Sample the actual VGA pins after the two scanout pipeline stages.
+    // Sample the actual VGA pins after the two scanout pipeline stages, on the pixel clock.
     reg [9:0] x_d, x_q, y_d, y_q;
     reg visible_d, visible_q;
-    always @(posedge dut.clk) begin
+    always @(posedge dut.pclk) begin
         x_d <= dut.x; x_q <= x_d;
         y_d <= dut.y; y_q <= y_d;
         visible_d <= dut.valid; visible_q <= visible_d;
@@ -141,7 +141,7 @@ module lab12_top_test;
             title_row = 9'h018; // glyph 't', fifth row, least-significant bit at left
             wait(visible_q && x_q == 0 && y_q == 0);
             while (pixels < 640*480) begin
-                @(negedge dut.clk);
+                @(negedge dut.pclk);
                 if (visible_q) begin
                     if (x_q != pixels % 640 || y_q != pixels / 640)
                         $fatal(1,"scanout order at pixel %0d",pixels);

@@ -28,4 +28,6 @@ set_false_path -from [get_ports {PS2_CLK}] -to [get_cells -hier -regexp {.*ps2_c
 set_false_path -from [get_ports {PS2_DATA}] -to [get_cells -hier -regexp {.*ps2_data_sync_reg\[0\]}]
 
 create_clock -name board_clk -period 10.000 [get_ports CLK100MHZ]
-create_generated_clock -name terminal_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins pixel_buf/O]
+create_generated_clock -name cpu_clk -source [get_ports CLK100MHZ] -divide_by 2 [get_pins cpu_buf/O]
+create_generated_clock -name periph_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins periph_buf/O]
+set_clock_groups -asynchronous -group [get_clocks cpu_clk] -group [get_clocks periph_clk]

@@ -1,28 +1,23 @@
 `timescale 1ns/1ps
 module vga_mmio(
-    input wire clk, reset, valid,
+    input wire clk, pclk, pclk_reset,
+    input wire valid,
     input wire [9:0] x, y,
-    input wire screen_write, first_write, cursor_write,
+    input wire screen_write,
+    input wire [6:0] first_row,
+    input wire [15:0] cursor,
     input wire [14:0] address,
-    input wire [31:0] write_data, aligned,
+    input wire [31:0] aligned,
     input wire [3:0] lanes,
     output wire [11:0] rgb
 );
     // Two 16-bit cells per word; each cell holds an ASCII byte and a style byte.
+    // The CPU writes at clk while the scanout reads at pclk: a true dual-port block RAM.
     (* ram_style = "block" *) reg [31:0] cells [0:8191];
-    reg [6:0] first_row;
-    reg [15:0] cursor;
     reg [23:0] blink;
-    always @(posedge clk) begin
-        if (reset) begin
-            first_row <= 0;
-            cursor <= 0;
-            blink <= 0;
-        end else begin
-            if (first_write) first_row <= write_data[6:0];
-            if (cursor_write) cursor <= write_data[15:0];
-            blink <= blink + 1'b1;
-        end
+    always @(posedge pclk) begin
+        if (pclk_reset) blink <= 0;
+        else blink <= blink + 1'b1;
     end
     integer i;
     always @(posedge clk)
@@ -33,8 +28,8 @@ module vga_mmio(
     wire inside_cells = valid && x >= 5 && x < 635;
     reg [6:0] col;
     reg [3:0] dot;
-    always @(posedge clk) begin
-        if (reset || !inside_cells) begin col <= 0; dot <= 0; end
+    always @(posedge pclk) begin
+        if (pclk_reset || !inside_cells) begin col <= 0; dot <= 0; end
         else if (dot == 8) begin col <= col + 1'b1; dot <= 0; end
         else dot <= dot + 1'b1;
     end
@@ -49,8 +44,8 @@ module vga_mmio(
     reg [2:0] style_q;
     wire [15:0] cell_data = odd ? pair[31:16] : pair[15:0];
     wire [8:0] glyph;
-    font_rom font(.clk(clk), .addr({cell_data[7:0],row_d}), .glyph(glyph));
-    always @(posedge clk) begin
+    font_rom font(.clk(pclk), .addr({cell_data[7:0],row_d}), .glyph(glyph));
+    always @(posedge pclk) begin
         pair <= cells[{physical,col[6:1]}];
         odd <= col[0];
         row_d <= y[3:0];
