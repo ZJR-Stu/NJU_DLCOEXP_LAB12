@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
-module lab12_mmio(
+module lab12_mmio #(
+    parameter integer RAM_ADDR_BITS = 17 // 128 KiB data RAM window
+)(
     input wire clk, reset, store,
     input wire [31:0] address, write_data, ram_read, seconds,
     input wire [2:0] memop,
@@ -19,7 +21,8 @@ module lab12_mmio(
             default: begin lanes = 0; aligned = 0; end
         endcase
     end
-    wire ram_select = address[31:14] == (32'h00100000 >> 14);
+    localparam [31:0] RAM_BASE = 32'h00100000;
+    wire ram_select = address[31:RAM_ADDR_BITS] == RAM_BASE[31:RAM_ADDR_BITS];
     wire writing = store && !reset;
     wire word_write = writing && memop == 3'b010;
     assign ram_write = writing && ram_select;

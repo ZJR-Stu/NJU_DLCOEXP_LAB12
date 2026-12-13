@@ -1,5 +1,8 @@
 `timescale 1ns/1ps
-module lab12_memory(
+module lab12_memory #(
+    parameter integer ROM_WORDS = 65536, // 256 KiB instruction memory
+    parameter integer RAM_WORDS = 32768  // 128 KiB data memory
+)(
     input wire clk,
     input wire [31:0] pc, address, aligned,
     input wire [3:0] lanes,
@@ -8,20 +11,26 @@ module lab12_memory(
     output reg [31:0] instruction,
     output reg [31:0] ram_read
 );
-    (* rom_style = "block" *) reg [31:0] rom [0:4095];
-    (* ram_style = "block" *) reg [31:0] ram [0:4095];
+    // Plain arrays with BRAM attributes: Vivado infers RAMB36E1 primitives, no IP core.
+    // Both depths must be powers of two; sections.ld and make_mem.py carry the same size.
+    localparam integer ROM_INDEX_BITS = $clog2(ROM_WORDS);
+    localparam integer RAM_INDEX_BITS = $clog2(RAM_WORDS);
+    (* rom_style = "block" *) reg [31:0] rom [0:ROM_WORDS-1];
+    (* ram_style = "block" *) reg [31:0] ram [0:RAM_WORDS-1];
     initial $readmemh("program.mem", rom);
     initial $readmemh("data.mem", ram);
 
+    wire [ROM_INDEX_BITS-1:0] rom_index = pc[ROM_INDEX_BITS+1:2];
+    wire [RAM_INDEX_BITS-1:0] ram_index = address[RAM_INDEX_BITS+1:2];
     reg [31:0] word;
     reg [1:0] offset;
     reg [2:0] read_op;
     integer i;
     always @(posedge clk) begin
-        instruction <= rom[pc[13:2]];
-        word <= ram[address[13:2]];
+        instruction <= rom[rom_index];
+        word <= ram[ram_index];
         for (i = 0; i < 4; i = i + 1)
-            if (ram_write && lanes[i]) ram[address[13:2]][i*8 +: 8] <= aligned[i*8 +: 8];
+            if (ram_write && lanes[i]) ram[ram_index][i*8 +: 8] <= aligned[i*8 +: 8];
         offset <= address[1:0];
         read_op <= memop;
     end

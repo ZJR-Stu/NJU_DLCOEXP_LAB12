@@ -1,5 +1,9 @@
 `timescale 1ns/1ps
-module lab12_top #(parameter integer TIMER_HZ = 25000000)(
+module lab12_top #(
+    parameter integer TIMER_HZ = 25000000,
+    parameter integer ROM_WORDS = 65536, // 256 KiB instruction memory
+    parameter integer RAM_WORDS = 32768  // 128 KiB data memory
+)(
     input wire CLK100MHZ, PS2_CLK, PS2_DATA,
     input wire [0:0] SW,
     output wire [0:0] LED,
@@ -22,14 +26,16 @@ module lab12_top #(parameter integer TIMER_HZ = 25000000)(
     wire [7:0] key_data;
     wire [3:0] lanes;
     wire [31:0] aligned;
+    localparam integer RAM_ADDR_BITS = $clog2(RAM_WORDS) + 2;
     rv32ip #(.SYNC_MEMORY_RESET(1)) cpu(
         .clock(clk), .reset(reset), .imemaddr(pc), .imemdataout(instruction), .imemclk(),
         .dmemaddr(address), .dmemdataout(read_data), .dmemdatain(write_data),
         .dmemrdclk(), .dmemwrclk(), .dmemop(memop), .dmemwe(store), .dbgdata());
     // The pipeline advances on the falling edge. Both RAM and MMIO sample on the rising edge.
-    lab12_memory memory(.clk(clk), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
+    lab12_memory #(.ROM_WORDS(ROM_WORDS), .RAM_WORDS(RAM_WORDS)) memory(
+        .clk(clk), .pc(pc), .address(address), .aligned(aligned), .lanes(lanes),
         .memop(memop), .ram_write(ram_write), .instruction(instruction), .ram_read(ram_read));
-    lab12_mmio bus(.clk(clk), .reset(reset), .store(store), .address(address),
+    lab12_mmio #(.RAM_ADDR_BITS(RAM_ADDR_BITS)) bus(.clk(clk), .reset(reset), .store(store), .address(address),
         .ram_read(ram_read), .write_data(write_data), .aligned(aligned), .lanes(lanes),
         .seconds(seconds), .memop(memop), .key_ready(key_ready),
         .key_data(key_data), .ram_write(ram_write), .screen_write(screen_write),

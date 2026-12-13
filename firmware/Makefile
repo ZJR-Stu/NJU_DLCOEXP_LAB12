@@ -12,7 +12,7 @@ terminal.elf: startup.S main.c terminal.c terminal.h mmio.h sections.ld
 
 .INTERMEDIATE: program.bin data.bin
 %.mem: %.bin make_mem.py
-	python3 make_mem.py $< $@
+	python3 make_mem.py $< $@ sections.ld
 
 program.bin: terminal.elf
 	$(OBJCOPY) -O binary --only-section=.text $< $@

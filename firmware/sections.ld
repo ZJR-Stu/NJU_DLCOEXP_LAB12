@@ -1,7 +1,7 @@
 ENTRY(_start)
 MEMORY {
-    ROM (rx) : ORIGIN = 0x00000000, LENGTH = 16K
-    RAM (rw) : ORIGIN = 0x00100000, LENGTH = 16K
+    ROM (rx) : ORIGIN = 0x00000000, LENGTH = 256K
+    RAM (rw) : ORIGIN = 0x00100000, LENGTH = 128K
 }
 SECTIONS {
     .text : { KEEP(*(.text.start)) *(.text .text.*) . = ALIGN(4); } > ROM
