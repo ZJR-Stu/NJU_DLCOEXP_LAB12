@@ -33,7 +33,7 @@ module rv32ip #(
     wire [1:0] id_b_sel;
     wire [2:0] id_branch;
     wire id_pc_a, id_use_a, id_use_b, id_jump, id_jalr;
-    wire id_reg_write, id_load, id_store;
+    wire id_reg_write, id_load, id_store, id_muldiv;
 
     // ID/EX
     reg [31:0] ex_pc, ex_a_saved, ex_b_saved, ex_imm;
@@ -43,6 +43,7 @@ module rv32ip #(
     reg [1:0] ex_b_sel;
     reg ex_pc_a, ex_use_a, ex_use_b, ex_jump, ex_jalr;
     reg ex_reg_write, ex_load, ex_store;
+    reg ex_muldiv;
 
     // EX/MEM
     reg [31:0] mem_result, mem_store_data;
@@ -67,7 +68,7 @@ module rv32ip #(
         .instr(instr), .imm(id_imm), .alu(id_alu),
         .pc_a(id_pc_a), .b_sel(id_b_sel), .use_a(id_use_a), .use_b(id_use_b),
         .branch(id_branch), .jump(id_jump), .jalr(id_jalr),
-        .reg_write(id_reg_write), .load(id_load), .store(id_store)
+        .reg_write(id_reg_write), .load(id_load), .store(id_store), .muldiv(id_muldiv)
     );
 
     wire mem_match_a = ex_use_a && mem_reg_write && mem_rd != 0 && mem_rd == ex_rs1;
@@ -82,8 +83,86 @@ module rv32ip #(
     wire [31:0] alu_a = ex_pc_a ? ex_pc : ex_a;
     wire [31:0] alu_b = ex_b_sel == 2'd2 ? 32'd4 :
                         ex_b_sel == 2'd1 ? ex_imm : ex_b;
-    wire [31:0] ex_result;
-    rv32ip_alu alu (.a(alu_a), .b(alu_b), .ctrl(ex_alu), .result(ex_result));
+    wire [31:0] alu_result;
+    rv32ip_alu alu (.a(alu_a), .b(alu_b), .ctrl(ex_alu), .result(alu_result));
+
+    // RV32M: one 32x32 multiplier mapped to the DSP slices, plus a 32-step divider.
+    // The signed, mixed and unsigned high halves all fall out of the one unsigned
+    // product, because signed(a)*signed(b) = a*b - (a<0 ? 2^32*b : 0) - (b<0 ? 2^32*a : 0)
+    // and signed(a)*unsigned(b) = a*b - (a<0 ? 2^32*b : 0).
+    (* use_dsp = "yes" *) wire [63:0] mul_product = ex_a * ex_b;
+    wire [31:0] mul_result =
+        ex_funct3 == 3'd0 ? mul_product[31:0] :
+        ex_funct3 == 3'd3 ? mul_product[63:32] :
+        ex_funct3 == 3'd2 ? mul_product[63:32] - (ex_a[31] ? ex_b : 32'd0) :
+                            mul_product[63:32] - (ex_a[31] ? ex_b : 32'd0)
+                                             - (ex_b[31] ? ex_a : 32'd0);
+
+    localparam [1:0] DIV_IDLE = 2'd0, DIV_RUN = 2'd1, DIV_DONE = 2'd2;
+    reg [1:0] div_state;
+    reg [31:0] div_quot, div_divisor, div_dividend;
+    reg [32:0] div_rem;
+    reg [5:0] div_count;
+    reg [31:0] div_result;
+    reg div_zero, div_is_rem, div_is_signed, div_sign_q;
+
+    wire ex_is_div = ex_muldiv && ex_funct3[2];
+    wire div_stall = ex_is_div && div_state != DIV_DONE;
+    wire ex_div_signed = !ex_funct3[0];
+    wire [31:0] ex_abs_a = ex_div_signed && ex_a[31] ? (~ex_a + 1'b1) : ex_a;
+    wire [31:0] ex_abs_b = ex_div_signed && ex_b[31] ? (~ex_b + 1'b1) : ex_b;
+
+    // One restoring-division step per cycle while the pipeline is held.
+    wire [32:0] div_shift = {div_rem[31:0], div_quot[31]};
+    wire div_ge = div_shift >= {1'b0, div_divisor};
+    wire [32:0] div_rem_next = div_ge ? div_shift - {1'b0, div_divisor} : div_shift;
+    wire [31:0] div_quot_next = {div_quot[30:0], div_ge};
+    wire [31:0] div_quot_final = div_zero ? 32'hffffffff :
+                                 div_is_signed && div_sign_q ? ~div_quot_next + 1'b1 : div_quot_next;
+    wire [31:0] div_rem_final = div_zero ? div_dividend :
+                                div_is_signed && div_dividend[31] ? ~div_rem_next + 1'b1 : div_rem_next;
+
+    always @(negedge clock or posedge reset) begin
+        if (reset) begin
+            div_state <= DIV_IDLE;
+            div_quot <= 32'd0;
+            div_divisor <= 32'd0;
+            div_dividend <= 32'd0;
+            div_rem <= 33'd0;
+            div_count <= 6'd0;
+            div_result <= 32'd0;
+            div_zero <= 1'b0;
+            div_is_rem <= 1'b0;
+            div_is_signed <= 1'b0;
+            div_sign_q <= 1'b0;
+        end else case (div_state)
+            DIV_IDLE: if (ex_is_div && !load_stall) begin
+                div_quot <= ex_abs_a;
+                div_divisor <= ex_abs_b;
+                div_dividend <= ex_a;
+                div_rem <= 33'd0;
+                div_count <= 6'd32;
+                div_zero <= ex_b == 32'd0;
+                div_is_rem <= ex_funct3[1];
+                div_is_signed <= ex_div_signed;
+                div_sign_q <= ex_a[31] ^ ex_b[31];
+                div_state <= DIV_RUN;
+            end
+            DIV_RUN: begin
+                div_rem <= div_rem_next;
+                div_quot <= div_quot_next;
+                div_count <= div_count - 6'd1;
+                if (div_count == 6'd1) begin
+                    div_result <= div_is_rem ? div_rem_final : div_quot_final;
+                    div_state <= DIV_DONE;
+                end
+            end
+            default: div_state <= DIV_IDLE;
+        endcase
+    end
+
+    wire [31:0] ex_result = ex_muldiv ? (ex_funct3[2] ? div_result : mul_result) : alu_result;
+    wire stall = load_stall || div_stall;
 
     reg branch_taken;
     always @* begin
@@ -104,7 +183,7 @@ module rv32ip #(
         if (reset) begin
             id_pc <= 0;
             instr <= 0;
-        end else if (!load_stall) begin
+        end else if (!stall) begin
             id_pc <= redirect ? 32'b0 : pc;
             instr <= redirect ? 32'b0 : imemdataout;
         end
@@ -119,9 +198,12 @@ module rv32ip #(
             ex_reg_write <= 0;
             ex_load <= 0;
             ex_store <= 0;
-        end else if (load_stall) begin
-            if (wb_match_a) ex_a_saved <= wb_value;
-            if (wb_match_b) ex_b_saved <= wb_value;
+            ex_muldiv <= 0;
+        end else if (stall) begin
+            if (load_stall) begin
+                if (wb_match_a) ex_a_saved <= wb_value;
+                if (wb_match_b) ex_b_saved <= wb_value;
+            end
         end else begin
             ex_use_a <= id_use_a && !redirect;
             ex_use_b <= id_use_b && !redirect;
@@ -142,6 +224,7 @@ module rv32ip #(
             ex_pc_a <= id_pc_a;
             ex_b_sel <= id_b_sel;
             ex_jalr <= id_jalr;
+            ex_muldiv <= id_muldiv && !redirect;
         end
     end
 
@@ -151,12 +234,12 @@ module rv32ip #(
             mem_load <= 0;
             wb_reg_write <= 0;
         end else begin
-            mem_reg_write <= ex_reg_write && !load_stall;
-            mem_load <= ex_load && !load_stall;
+            mem_reg_write <= ex_reg_write && !stall;
+            mem_load <= ex_load && !stall;
             mem_rd <= ex_rd;
             mem_result <= ex_result;
             mem_store_data <= ex_b;
-            mem_op <= (ex_load || ex_store) && !load_stall ? ex_funct3 : 3'b010;
+            mem_op <= (ex_load || ex_store) && !stall ? ex_funct3 : 3'b010;
             wb_reg_write <= mem_reg_write;
             wb_rd <= mem_rd;
             wb_value <= mem_load ? dmemdataout : mem_result;
@@ -170,8 +253,8 @@ module rv32ip #(
                     pc <= 0;
                     mem_store <= 0;
                 end else begin
-                    if (!load_stall) pc <= redirect ? target : pc + 32'd4;
-                    mem_store <= ex_store && !load_stall;
+                    if (!stall) pc <= redirect ? target : pc + 32'd4;
+                    mem_store <= ex_store && !stall;
                 end
             end
         end else begin : async_memory_reset
@@ -180,8 +263,8 @@ module rv32ip #(
                     pc <= 0;
                     mem_store <= 0;
                 end else begin
-                    if (!load_stall) pc <= redirect ? target : pc + 32'd4;
-                    mem_store <= ex_store && !load_stall;
+                    if (!stall) pc <= redirect ? target : pc + 32'd4;
+                    mem_store <= ex_store && !stall;
                 end
             end
         end
@@ -217,7 +300,7 @@ module rv32ip_decode (
     output reg use_a, use_b,
     output reg [2:0] branch,
     output reg jump, jalr,
-    output reg reg_write, load, store
+    output reg reg_write, load, store, muldiv
 );
     wire [2:0] funct3 = instr[14:12];
     wire [6:0] funct7 = instr[31:25];
@@ -240,6 +323,7 @@ module rv32ip_decode (
         reg_write = 0;
         load = 0;
         store = 0;
+        muldiv = 0;
         case (instr[6:0])
             7'h37, 7'h17: begin // LUI, AUIPC
                 imm = imm_u;
@@ -259,13 +343,20 @@ module rv32ip_decode (
                 use_a = reg_write;
             end
             7'h33: begin // OP
-                alu = {1'b0, funct3};
-                if (funct3 == 3'd3) alu = 4'ha; // SLTU
-                if (funct7 == 7'h20) alu = {1'b1, funct3}; // SUB, SRA
-                reg_write = funct7 == 0 ||
-                           (funct7 == 7'h20 && (funct3 == 0 || funct3 == 5));
-                use_a = reg_write;
-                use_b = reg_write;
+                if (funct7 == 7'h01) begin // RV32M
+                    muldiv = 1;
+                    reg_write = 1;
+                    use_a = 1;
+                    use_b = 1;
+                end else begin
+                    alu = {1'b0, funct3};
+                    if (funct3 == 3'd3) alu = 4'ha; // SLTU
+                    if (funct7 == 7'h20) alu = {1'b1, funct3}; // SUB, SRA
+                    reg_write = funct7 == 0 ||
+                               (funct7 == 7'h20 && (funct3 == 0 || funct3 == 5));
+                    use_a = reg_write;
+                    use_b = reg_write;
+                end
             end
             7'h6f, 7'h67: begin // JAL, JALR
                 jalr = instr[6:0] == 7'h67;

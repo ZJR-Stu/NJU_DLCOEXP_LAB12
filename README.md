@@ -28,13 +28,13 @@
 | 路径 | 职责 |
 | --- | --- |
 | [board](board/) · [lab12.xdc](lab12.xdc) | 板级顶层、时钟、复位和引脚约束 |
-| [rtl/cpu](rtl/cpu/) | RV32I 五级流水线、寄存器堆、前转和暂停 |
+| [rtl/cpu](rtl/cpu/) | RV32IM 五级流水线、寄存器堆、前转和暂停、DSP 乘法器与多周期除法 |
 | [rtl/soc](rtl/soc/) | 指令 ROM、数据 RAM、地址译码、跨时钟同步、计时器 |
 | [rtl/audio](rtl/audio/) | 8 位 PWM 音频输出与 22 050 Hz 采样节拍 |
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、字符队列 |
 | [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
-| [sim](sim/) | PS/2 键盘模型、音频单元测试和系统级自检 |
+| [sim](sim/) | PS/2 键盘模型、音频与乘除法单元测试、系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
 
 ## 从源码运行
@@ -44,9 +44,10 @@
 ```sh
 vivado -mode batch -source run_simulation.tcl
 vivado -mode batch -source build_board.tcl
+vivado -mode batch -source run_cpu_test.tcl
 ```
 
-两个脚本均调用 [create_project.tcl](create_project.tcl) 加载源文件。工程文件缺失时会自动创建。仿真通过时打印 `PASS lab12_top_test`，布线、位流生成和时序检查通过后打印 `LAB12_BITSTREAM_PASS`，生成 `build/lab12_top.bit`。
+三个脚本均调用 [create_project.tcl](create_project.tcl) 加载源文件。工程文件缺失时会自动创建。系统仿真通过时打印 `PASS lab12_top_test`，布线、位流生成和时序检查通过后打印 `LAB12_BITSTREAM_PASS`，生成 `build/lab12_top.bit`；乘除法单元测试通过时打印 `PASS rv32im_test`。
 
 ### 修改固件
 
@@ -98,7 +99,7 @@ void hal_publish(uint8_t sample)
 
 ### 存储器容量
 
-指令存储器与数据存储器都是 [lab12_memory.v](rtl/soc/lab12_memory.v) 里的普通寄存器数组，靠 `rom_style`、`ram_style` 属性由 Vivado 推断为块 RAM（RAMB36E1），工程中没有 IP 核。当前容量为 256 KiB 指令存储器与 128 KiB 数据存储器，布线后共占 101 块，其中指令 62、数据 32、显存 6、字模 1，约为 xc7a100t 全部 135 块的 75%。时序收敛于 50 MHz 的 CPU 域（+1.12 ns）与 25 MHz 的外设域（+28.06 ns）。块数少于按容量直接估算的 64 + 32 + 8，是因为 Vivado 把指令字里恒为 1 的第 0 位实现成常量，并裁掉了显存中显示逻辑不读的样式位。
+指令存储器与数据存储器都是 [lab12_memory.v](rtl/soc/lab12_memory.v) 里的普通寄存器数组，靠 `rom_style`、`ram_style` 属性由 Vivado 推断为块 RAM（RAMB36E1），工程中没有 IP 核。当前容量为 256 KiB 指令存储器与 128 KiB 数据存储器，布线后共占 101 块，其中指令 62、数据 32、显存 6、字模 1，约为 xc7a100t 全部 135 块的 75%。时序收敛于 50 MHz 的 CPU 域（+0.84 ns）与 25 MHz 的外设域（约 +28 ns）。块数少于按容量直接估算的 64 + 32 + 8，是因为 Vivado 把指令字里恒为 1 的第 0 位实现成常量，并裁掉了显存中显示逻辑不读的样式位。
 
 修改容量必须同步两处，遗漏任何一处都会让镜像与阵列不匹配：
 
@@ -108,6 +109,25 @@ void hal_publish(uint8_t sample)
 | [firmware/sections.ld](firmware/sections.ld) | `ROM`、`RAM` 两个区域的 `LENGTH` |
 
 `lab12_mmio` 的 RAM 选择位宽由 `RAM_WORDS` 推导，[make_mem.py](firmware/make_mem.py) 从 `sections.ld` 读取长度并补齐镜像，两处都不用单独修改。地址空间保持不变：指令存储器不得越过 `0x00100000`，数据 RAM 不得越过 `0x00200000` 的显存。改完容量后要重新运行 `make -C firmware`，把两份镜像补齐到新的字深。
+
+## RV32M 扩展
+
+`MUL/MULH/MULHSU/MULHU` 在 EX 级由一块 32×32 无符号乘法器完成，综合到 4 个 DSP48E1。三种有符号高半字不再各乘一次，而是用 `signed(a)*signed(b) = a*b - (a<0 ? 2^32*b : 0) - (b<0 ? 2^32*a : 0)`、`signed(a)*unsigned(b) = a*b - (a<0 ? 2^32*b : 0)` 修正得到。`DIV/DIVU/REM/REMU` 是 32 拍移位减法，EX 级用 `div_stall` 冻结 PC、IF/ID 和 ID/EX，结果在下一拍按普通写回结果流动；一次除法固定 33 个时钟（1 拍启动 + 32 拍迭代），连续除法也能正确衔接。
+
+| 情况 | 结果 |
+| --- | --- |
+| 除数为 0 | `DIV/DIVU` 得 `0xFFFFFFFF`，`REM/REMU` 得被除数 |
+| `0x80000000 / -1` | 商 `0x80000000`，余数 0 |
+
+乘法路径是目前的最差路径（`mem_rd` 前转 → 乘法器 → EX/MEM），50 MHz 下留 +0.84 ns 裕量；要再提速就得给乘法器加一拍流水，代价是 MUL 多一个周期的气泡。
+
+单元测试 [rv32im_test.v](sim/rv32im_test.v) 用手工编码的小程序覆盖 8 条指令的典型值、除零、有符号溢出和连续除法：
+
+```sh
+vivado -mode batch -source run_cpu_test.tcl
+```
+
+通过时打印 `PASS rv32im_test`。
 
 ## 验证范围
 
