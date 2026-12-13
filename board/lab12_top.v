@@ -56,11 +56,11 @@ module lab12_top #(
         .audio_write(audio_write), .audio_clear(audio_clear),
         .ram_write(ram_write), .screen_write(screen_write),
         .first_write(first_write), .cursor_write(cursor_write), .key_pop(key_pop), .cpu_read(read_data));
-    // The amplifier only needs its shutdown pin pulled high; SW[1] mutes in hardware.
+    // Loud/quiet is the amplifier's SD pin wired straight to SW[1]: no software path.
     audio_mmio #(.CLOCK_HZ(CPU_HZ), .SAMPLE_HZ(AUDIO_HZ)) audio(
         .clk(clk), .reset(reset), .sample_write(audio_write), .ready_clear(audio_clear),
-        .sample(aligned[7:0]), .volume(SW[1]), .ready(audio_ready), .pwm(AUD_PWM));
-    assign AUD_SD = 1'b1;
+        .sample(aligned[7:0]), .ready(audio_ready), .pwm(AUD_PWM));
+    assign AUD_SD = SW[1];
 
     // The keyboard, timer and display stay on the 25 MHz clock; only these few signals cross.
     lab12_cdc cdc(.clk(clk), .reset(reset),

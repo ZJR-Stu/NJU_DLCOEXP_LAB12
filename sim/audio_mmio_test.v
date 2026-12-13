@@ -5,13 +5,12 @@ module audio_mmio_test;
     reg clk = 0;
     always #10 clk = ~clk; // 50 MHz
 
-    reg reset = 1, sample_write = 0, ready_clear = 0, volume = 1;
+    reg reset = 1, sample_write = 0, ready_clear = 0;
     reg [7:0] sample = 8'h80;
     wire ready, pwm;
-
     audio_mmio #(.CLOCK_HZ(50000000), .SAMPLE_HZ(22050)) dut(
         .clk(clk), .reset(reset), .sample_write(sample_write), .ready_clear(ready_clear),
-        .sample(sample), .volume(volume), .ready(ready), .pwm(pwm));
+        .sample(sample), .ready(ready), .pwm(pwm));
 
     integer high, i, cycles;
     integer expect_high;
@@ -79,13 +78,6 @@ module audio_mmio_test;
         measure(high);
         if (high !== 224) $fatal(1, "next period should use the new sample: %0d", high);
 
-        // Mute holds the midpoint.
-        volume = 0;
-        publish(8'hff);
-        measure(high);
-        if (high !== 128) $fatal(1, "mute must hold the midpoint: %0d", high);
-        volume = 1;
-
         // ready is set once per sample period, and a publish clears it.
         publish(8'h80);
         if (ready !== 1'b0) $fatal(1, "publish must clear ready");
@@ -98,7 +90,7 @@ module audio_mmio_test;
         if (cycles < 2265 || cycles > 2270)
             $fatal(1, "sample period %0d cycles, expected ~2268", cycles);
 
-        $display("PASS audio_mmio_test: handshake, 256-cycle duty hold, mute and 22050 Hz tick");
+        $display("PASS audio_mmio_test: handshake, 256-cycle duty hold, full duty range and 22050 Hz tick");
         $finish;
     end
 endmodule
