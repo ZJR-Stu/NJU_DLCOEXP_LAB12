@@ -1,0 +1,78 @@
+# =============================================================================
+# synth/Makefile.board —— 独立 RV32IM 板端镜像 + rvsim 周期验收
+#
+#   mingw32-make -f Makefile.board                  默认效果旁路，持续循环
+#   mingw32-make -f Makefile.board ASY_BENCH=3      最大回声 + 最大 detune
+#   mingw32-make -f Makefile.board clean sizes
+#   mingw32-make -f Makefile.board bench SAMPLES=3000000
+#
+# 只编 synth/ 内的源码与副本工具；输出只在 synth/build/board/。该独立演示
+# 直接写音频 MMIO；最终接入 terminal/audio 进程时只链接 asy API、不链接 main。
+# =============================================================================
+CROSS   ?= riscv-none-elf-
+HOSTCC  ?= gcc
+CC      := $(CROSS)gcc
+OBJCOPY := $(CROSS)objcopy
+SIZE    := $(CROSS)size
+READELF := $(CROSS)readelf
+PYTHON  ?= python
+export PYTHONUTF8 := 1
+OPT     ?= -O2 -flto
+OUT     := build/board
+
+ifeq ($(OS),Windows_NT)
+EXE := .exe
+endif
+
+CFLAGS  := -march=rv32im -mabi=ilp32 $(OPT) -ffreestanding -fno-builtin -fno-pic \
+           -msmall-data-limit=0 -Wall -Wextra -Wshadow -Werror
+ifneq ($(strip $(ASY_BENCH)),)
+CFLAGS  += -DASY_BENCH=$(ASY_BENCH)
+endif
+LDFLAGS := -nostdlib -nostartfiles \
+           -Wl,--no-relax,-T,board/sections.ld,--build-id=none
+
+SRC := board/startup.S src/main_board.c src/board_libc.c src/hal/hal_board.c \
+       $(wildcard src/dsp/*.c) src/config/timbres.c src/config/score_melody.c
+HDR := src/asy.h $(wildcard src/dsp/*.h) $(wildcard src/hal/*.h) \
+       $(wildcard src/config/*.h)
+
+ELF  := $(OUT)/synth.elf
+BINS := $(OUT)/program.bin $(OUT)/data.bin
+MEM  := $(OUT)/program.mem $(OUT)/data.mem
+SIM  := build/rvsim$(EXE)
+DEF_SAMPLES := 2712151
+
+.PHONY: all clean sizes bench
+all: $(MEM)
+
+$(ELF): $(SRC) $(HDR) board/startup.S board/sections.ld
+	@$(PYTHON) -c "import pathlib; pathlib.Path(r'$(OUT)').mkdir(parents=True, exist_ok=True)"
+	$(CC) $(CFLAGS) $(LDFLAGS) $(SRC) -o $@
+
+$(OUT)/program.bin: $(ELF)
+	$(OBJCOPY) -O binary --only-section=.text $< $@
+
+$(OUT)/data.bin: $(ELF)
+	$(OBJCOPY) -O binary --only-section=.rodata --only-section=.data $< $@
+
+.INTERMEDIATE: $(BINS)
+
+$(OUT)/%.mem: $(OUT)/%.bin board/make_mem.py board/sections.ld
+	$(PYTHON) board/make_mem.py $< $@ board/sections.ld
+
+sizes: $(ELF)
+	$(SIZE) -A $<
+	@echo ---
+	$(READELF) -l $<
+
+$(SIM): tools/rvsim.c
+	@$(PYTHON) -c "import pathlib; pathlib.Path('build').mkdir(exist_ok=True)"
+	$(HOSTCC) -std=c99 -O2 -D__USE_MINGW_ANSI_STDIO=1 -Wall -Wextra -o $@ tools/rvsim.c
+
+bench: $(ELF) $(SIM)
+	$(SIM) $(ELF) --max-samples $(or $(SAMPLES),$(DEF_SAMPLES))
+
+clean:
+	@$(PYTHON) -c "import shutil; shutil.rmtree(r'$(OUT)', ignore_errors=True)"
+	@$(PYTHON) -c "import pathlib; pathlib.Path(r'$(SIM)').unlink() if pathlib.Path(r'$(SIM)').exists() else None"

@@ -1,0 +1,168 @@
+# 音色库（24 B/条，格式见 docs/stage2-score-format.md §5）
+# 段顺序 = timbre 索引；乐谱事件里的 timbre 字段引用这里的序号。
+#
+#   vol       = 0..255 基础音量
+#   osc       = none | sine | square | triangle | pulse | noise | saw
+#   vol_env   = enable, a, h, d, s, r      AHDSR，时间单位 4 ms（0..1020 ms）
+#   pitch_env = enable, depth, a, h, d, s, r
+#               depth 单位 1/16 半音（-128..127 ≈ ±8 半音）
+#   vol_lfo   = enable, amt, period        amt 单位 1/128 满量程；period 单位 16 ms
+#   pitch_lfo = enable, amt, period
+#
+# 注意：本轮乐谱里所有事件的 timbre 一律占位 0（即 [lead-sine]），
+# 你想分轨音色时改 src/config/score_song.c 里每事件的 timbre 字节即可。
+
+[lead-sine]
+vol       = 150
+osc       = triangle
+vol_env   = 1, 3, 0, 250, 0, 3
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[lead-vibrato]
+vol       = 75
+osc       = triangle
+vol_env   = 1, 3, 0, 250, 0, 3
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[pluck]
+vol       = 112
+osc       = square
+vol_env   = 1, 0, 0, 125, 128, 10
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 1, 6, 2
+
+[square-lead]
+vol       = 112
+osc       = square
+vol_env   = 1, 0, 0, 250, 250, 2
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[square-layer]
+vol       = 82
+osc       = square
+vol_env   = 1, 0, 0, 250, 250, 2
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[arp-square]
+vol       = 150
+osc       = pulse
+vol_env   = 1, 0, 0, 250, 250, 1
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[bass-triangle]
+vol       = 128
+osc       = square
+vol_env   = 1, 2, 0, 250, 250, 2
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[bass-square]
+vol       = 90
+osc       = square
+vol_env   = 1, 0, 0, 250, 250, 1
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[kick]
+vol       = 160
+osc       = square
+vol_env   = 1, 0, 0, 40, 0, 6        # 120 ms 衰减到底 + 24 ms 释放
+pitch_env = 1, 127, 1, 0, 0, 10, 0, 0   # enable, depth=127, oct=+1, a/h/d/s/r = 0/0/10/0/0
+                                        # 深度 +7.9 半音 × 2^1 = +19.9 半音，40 ms 线性滑落回基频
+                                        # 带 oct 时必须写满 8 个值（enable, depth, oct, a, h, d, s, r）
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[snare-noise]
+vol       = 130
+osc       = noise
+vol_env   = 1, 0, 0, 75, 0, 8        # 80 ms 噪声衰减 + 32 ms 释放
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[pulse-wide]
+vol       = 75
+osc       = pulse
+vol_env   = 1, 6, 0, 40, 160, 50
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 1, 3, 40
+
+[pad-sine]
+vol       = 90
+osc       = sine
+vol_env   = 1, 60, 0, 100, 180, 120
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[organ]
+vol       = 82
+osc       = triangle
+vol_env   = 1, 2, 0, 0, 255, 20
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[noise-hit]
+vol       = 130
+osc       = noise
+vol_env   = 1, 0, 0, 100, 0, 8        # 80 ms 噪声衰减 + 32 ms 释放
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[click]
+vol       = 135
+osc       = pulse
+vol_env   = 1, 0, 0, 3, 0, 8
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0
+
+[noise-soft]
+vol       = 60
+osc       = noise
+vol_env   = 1, 8, 0, 30, 60, 40
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 1, 6, 100
+pitch_lfo = 0, 0, 0
+
+
+
+
+
+# =============================================================================
+# 锯齿波占位（新曲 BrainiacManiac 用；索引 16/17，追加在末尾以免影响旧曲子）
+# 值只是能听的最小配置，等你按听感调。
+# =============================================================================
+
+[saw-orchestra]
+vol       = 200
+osc       = saw
+vol_env   = 1, 8, 0, 60, 200, 40
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 1, 8, 60
+pitch_lfo = 0, 0, 0
+
+[saw-weak]
+vol       = 120
+osc       = saw
+vol_env   = 1, 12, 0, 80, 160, 60
+pitch_env = 0, 0, 0, 0, 128, 0, 0
+vol_lfo   = 0, 0, 0
+pitch_lfo = 0, 0, 0

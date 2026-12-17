@@ -34,6 +34,7 @@
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、字符队列 |
 | [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
+| [firmware/audio/audio-decoder](firmware/audio/audio-decoder/) | 实时音频合成器的裸机固件与 x86 参考实现，独立子项目；设计、构建与验收见其 [README](firmware/audio/audio-decoder/README.md) |
 | [sim](sim/) | PS/2 键盘模型、音频与乘除法单元测试、系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
 
@@ -81,7 +82,7 @@ make -C firmware
 
 `AUD_PWM`（A11）由 [audio_mmio.v](rtl/audio/audio_mmio.v) 输出 8 位 PWM。载波固定 256 个时钟（50 MHz 下 195.3 kHz），样本值只在载波周期的起点更新，所以一个 PWM 周期内的占空比不会变化。每个样本的预算是 `CPU_HZ / AUDIO_HZ` ≈ 2268 个时钟（50 MHz），DSP 必须在这个预算内算完，否则会错过采样节拍、音高被拉低。
 
-采样节奏由模块自己产生：分数累加器按 `CPU_HZ / AUDIO_HZ` 精确得到 22 050 Hz，每个周期把 `0x00500004` 的位 0 置 1；CPU 写 `0x00500000` 后该位自动清 0，写 `0x00500004` 也能清 0。配合 `audio-decoder` 的 `hal_board.c`：
+采样节奏由模块自己产生：分数累加器按 `CPU_HZ / AUDIO_HZ` 精确得到 22 050 Hz，每个周期把 `0x00500004` 的位 0 置 1；CPU 写 `0x00500000` 后该位自动清 0，写 `0x00500004` 也能清 0。合成器子项目 [firmware/audio/audio-decoder](firmware/audio/audio-decoder/) 的板级 HAL 通过下面的接口发布样本：
 
 ```c
 #define AUDIO_SAMPLE (*(volatile uint32_t *)0x00500000u)
