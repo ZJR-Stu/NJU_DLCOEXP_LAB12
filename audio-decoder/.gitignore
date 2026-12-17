@@ -1,0 +1,15 @@
+# 构建产物（阶段 4/5 生成的 txt / wav / obj 都在这里）
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 编译器中间件
+*.o
+*.exe
+*.d
+
+# 编辑器
+.vscode/
+.idea/

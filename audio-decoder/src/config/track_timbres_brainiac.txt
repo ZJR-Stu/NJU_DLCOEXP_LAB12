@@ -1,0 +1,23 @@
+# =============================================================================
+# 轨号 → (音色索引, 移调半音) —— 新曲：BrainiacManiac（120 BPM / PPQ 96）
+#
+#   轨号 = 音色索引[, 移调半音]
+#
+# 音色定义见 src/config/timbres.tmb；本表优先复用已有音色，锯齿波用 16/17 占位。
+# 生成命令（顺序即轨号）：
+#   python tools/midi2score.py --song brainiac --out src/config \
+#       --timbres-map src/config/track_timbres_brainiac.txt \
+#       data/BrainiacManiac/0-triangle-pluck-main.mid ... data/BrainiacManiac/9-clap.mid
+# =============================================================================
+
+0 = 0, +12 # 0-triangle-pluck-main    → lead-sine（triangle，做主奏拨弦）
+1 = 0, +12 # 1-triangle-pluck-same-as-0 → lead-sine（与 0 同源）
+2 = 1, +12 # 2-triangle-pluck-weak    → lead-vibrato（triangle，更轻，作副层）
+3 = 7      # 3-square-bass            → bass-square（square，低音）
+4 = 16     # 4-saw-orchestra-main     → saw-orchestra（锯齿占位，待调）
+5 = 5      # 5-pulse-lead             → arp-square（pulse，主旋律）
+6 = 17     # 6-saw-weak               → saw-weak（锯齿占位，待调）
+7 = 17     # 7-saw-same-as-6          → saw-weak（与 6 同源，高八度区）
+8 = 8,  +5 # 8-kick                   → kick
+9 = 13     # 9-clap                   → noise-hit（噪声打击）
+

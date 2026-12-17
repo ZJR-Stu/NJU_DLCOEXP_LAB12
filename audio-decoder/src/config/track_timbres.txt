@@ -1,0 +1,37 @@
+# =============================================================================
+# 轨道 → 音色 / 移调 映射（你填这里）
+#
+#   轨号 = 音色索引[, 移调半音]
+#
+# 音色本身在 src/config/timbres.tmb 里定义，段顺序即索引（0..15）。
+# 轨号 = 传给 tools/midi2score.py 的 MIDI 文件顺序（本次为 0..9，见下表）。
+# 移调可省略（默认 0），单位半音，+12 = 高一个八度，-12 = 低一个八度。
+#
+# 改完执行：
+#   python tools/midi2score.py --song song --out src/config \
+#       data/midi/0-lead-main.mid ... data/midi/9-drum-clap.mid
+# 然后重新渲染：
+#   build/render 139 && python tools/txt2wav.py build/out.txt build/out.wav
+#
+# 可用音色索引（详见 timbres.tmb）：
+#   0 lead-sine      1 lead-vibrato   2 pluck       3 square-lead
+#   4 square-layer   5 arp-square     6 bass-tri     7 bass-square
+#   8 kick           9 snare-noise   10 pulse-wide  11 pad-sine
+#  12 organ         13 noise-hit     14 click      15 noise-soft
+#
+# 轨号对照（顺序必须与 midi2score 命令行一致）：
+#   0 0-lead-main     1 1-lead-delay    2 2-pluck-main   3 3-square-main
+#   4 4-square-layer  5 5-arp           6 6-bass-main    7 7-bass-weak
+#   8 8-drum-kick     9 9-drum-clap
+# =============================================================================
+
+0 = 0          # 0-lead-main    → lead-sine       保持原八度
+1 = 1          # 1-lead-delay   → lead-vibrato    保持原八度
+2 = 2,   +12   # 2-pluck-main   → pluck            +1 八度
+3 = 3,   +12   # 3-square-main  → square-lead      +1 八度
+4 = 4,   +12   # 4-square-layer → square-layer     +1 八度
+5 = 5,   +12   # 5-arp          → arp-square       +1 八度
+6 = 6,   +12   # 6-bass-main    → bass-triangle    +1 八度
+7 = 7,   +12   # 7-bass-weak    → bass-square      +1 八度
+8 = 8,    0    # 8-drum-kick    → kick             不升八度（51.9–103.8 Hz，底鼓区间）
+9 = 9,   +12   # 9-drum-clap    → snare-noise      +1 八度

@@ -1,0 +1,91 @@
+# =============================================================================
+# Makefile.board —— lab12 SoC 板端固件（RV32IM @ 50 MHz，22 050 Hz / 8 bit PWM）
+#
+#   mingw32-make -f Makefile.board              → build/board/{program,data}.mem
+#   mingw32-make -f Makefile.board sizes        → 打印四个 section 的大小
+#   mingw32-make -f Makefile.board clean
+#
+# 产物只写 build/board/，绝不碰 lab12/firmware/{program,data}.mem（那是终端固件）。
+# 构建设计照抄 lab12/firmware/Makefile 的三条规则：
+#   objcopy --only-section=.text  → program.bin
+#   objcopy --only-section=.rodata --only-section=.data → data.bin
+#   make_mem.py 按 sections.ld 的 LENGTH 补齐后写成 %08x 文本
+#
+# 换交叉工具链前缀：mingw32-make -f Makefile.board CROSS=riscv64-unknown-elf-
+# =============================================================================
+CROSS   ?= riscv-none-elf-
+CC      := $(CROSS)gcc
+OBJCOPY := $(CROSS)objcopy
+SIZE    := $(CROSS)size
+READELF := $(CROSS)readelf
+PYTHON  ?= python
+
+# lab12 的链接脚本 / 启动代码 / 补齐脚本都直接复用，不再复制一份
+LAB12 ?= ../lab12/firmware
+OUT   := build/board
+
+# --- 编译参数：和题目给的接口完全一致 -------------------------------------
+# -march=rv32im 是硬要求：没有 M 扩展时 / 和 % 会变成 __divsi3 调用，
+# 而 -nostdlib 下没有 libgcc，链接必失败。
+# 优化档位：默认 -O2 -flto，和题目给的 -Os 不同，原因只有一个 —— 周期预算。
+# 实测（tools/rvsim.c，整曲逐样本）最坏样本：
+#   -Os            2641 周期，348 个样本超 2268
+#   -Os -flto      2454 周期， 25 个样本超
+#   -O3            2161 周期，  0 个样本超（余量 5%，太薄）
+#   -O2 -flto      1568 周期，  0 个样本超（余量 31%）
+# 跨文件内联把 env_tick/lfo_next/osc_render 的调用开销吃掉了。要回到 -Os：
+#   mingw32-make -f Makefile.board OPT=-Os
+OPT     ?= -O2 -flto
+CFLAGS  := -march=rv32im -mabi=ilp32 $(OPT) -ffreestanding -fno-builtin -fno-pic \
+           -msmall-data-limit=0 -Wall -Wextra
+LDFLAGS := -nostdlib -nostartfiles \
+           -Wl,--no-relax,-T,$(LAB12)/sections.ld,--build-id=none
+
+# --- 当前曲目：从 active_score.h 里读出唯一被 include 的 score_*.h ---------
+# 只编当前曲目（两首同时编会白占 57 KB RAM，128 KiB 里很贵）。
+# 把这段 Python 放在 tools/active_score.py 里是必须的：'#' 在 make 里是注释，
+# 内联写 "#include" 会把 $(shell ...) 的右括号一起吃掉。
+ACTIVE_H  := $(shell $(PYTHON) tools/active_score.py)
+SCORE_SRC := $(ACTIVE_H)
+
+SRC := $(LAB12)/startup.S \
+       src/main_board.c \
+       src/board_libc.c \
+       src/hal/hal_board.c \
+       $(wildcard src/dsp/*.c) \
+       src/config/timbres.c \
+       $(SCORE_SRC)
+
+HDR := $(wildcard src/*.h) $(wildcard src/*/*.h)
+
+ELF  := $(OUT)/synth.elf
+BINS := $(OUT)/program.bin $(OUT)/data.bin
+MEM  := $(OUT)/program.mem $(OUT)/data.mem
+
+.PHONY: all clean sizes
+all: $(MEM)
+
+$(ELF): $(SRC) $(HDR) $(LAB12)/sections.ld
+	@$(PYTHON) -c "import pathlib; pathlib.Path(r'$(OUT)').mkdir(parents=True, exist_ok=True)"
+	$(CC) $(CFLAGS) $(LDFLAGS) $(SRC) -o $@
+
+# 指令镜像：只取 .text（链接脚本把它放在 ROM 0x00000000）
+$(OUT)/program.bin: $(ELF)
+	$(OBJCOPY) -O binary --only-section=.text $< $@
+
+# 数据镜像：.rodata + .data —— 这套 CPU 的数据通路读不到 ROM，常量必须待在 RAM
+$(OUT)/data.bin: $(ELF)
+	$(OBJCOPY) -O binary --only-section=.rodata --only-section=.data $< $@
+
+.INTERMEDIATE: $(BINS)
+
+$(OUT)/%.mem: $(OUT)/%.bin $(LAB12)/make_mem.py
+	$(PYTHON) $(LAB12)/make_mem.py $< $@ $(LAB12)/sections.ld
+
+sizes: $(ELF)
+	$(SIZE) -A $<
+	@echo ---
+	$(READELF) -l $< | head -20
+
+clean:
+	@$(PYTHON) -c "import shutil; shutil.rmtree(r'$(OUT)', ignore_errors=True)"
