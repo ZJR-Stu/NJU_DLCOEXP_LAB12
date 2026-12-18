@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
-// RTL smoke test of terminal -> audio HOME -> synth -> bank -> player Ctrl+C.
+// RTL smoke test: terminal -> audio HOME -> synth -> bank -> Ctrl+C back to
+// terminal -> time -> audio -> HOME quit -> terminal -> audio -> player -> Ctrl+C.
 // Full-song/progress/parameter coverage is in the x86 host model test; this bench
 // exercises real PS/2 make/extended/Esc/Ctrl+C codes, VGA cells and audio MMIO.
 module audio_top_test;
@@ -187,17 +188,33 @@ module audio_top_test;
         wait_has(1, 6000000, "SYNTH / WAVE");
         wait_has(8, 6000000, "100");
         ctrl_c;
-        wait_has(24, 6000000, "CMDS: play | synth");
+        // app row 0 is the physical title row 127; audio exit re-initializes terminal row 0.
+        wait_has(0, 6000000, "terminal");
+        wait_has(1, 6000000, "> ");
         wait_mid(2000000);
 
+        // The clean terminal works in the same session; a second entry can quit.
+        type_text("time"); enter;
+        wait_has(2, 6000000, "Uptime:");
+        wait_has(3, 6000000, "> ");
+        type_text("audio"); enter;
+        wait_has(24, 6000000, "CMDS: play | synth");
+        type_text("quit"); enter;
+        wait_has(0, 6000000, "terminal");
+        wait_has(1, 6000000, "> ");
+        wait_mid(2000000);
+
+        type_text("audio"); enter;
+        wait_has(24, 6000000, "CMDS: play | synth");
         type_text("play"); enter;
         wait_has(2, 6000000, "AUDIO / PLAYER");
         wait_has(15, 6000000, "Brainiac Maniac");
         wait_nonmid(2000000);
         ctrl_c;
-        wait_has(24, 6000000, "CMDS: play | synth");
+        wait_has(0, 6000000, "terminal");
+        wait_has(1, 6000000, "> ");
         wait_mid(6000000);
-        $display("PASS audio_top_test: real keyboard HOME->SYNTH->BANK(Up/Esc)->WAVE, Ctrl+C synth/player");
+        $display("PASS audio_top_test: Ctrl+C/quit restore clean terminal and re-enter audio, synth/bank/player smoke");
         $finish;
     end
     initial #300000000 $fatal(1, "audio_top_test global timeout");

@@ -1,4 +1,8 @@
+#ifdef TERMINAL_HOST_TEST
+/* 宿主测试在包含本文件前提供内存版 TEXT、VGA、KEY 寄存器映射。 */
+#else
 #include "mmio.h"
+#endif
 #include "terminal.h"
 
 enum { COLS = 70, STRIDE = 128, BODY_ROWS = 29, RING_ROWS = 127, LEFT = 1, RIGHT = 68 };
@@ -122,6 +126,14 @@ void term_audio_begin(void)
         clear_row(i, NORMAL);
     clear_row(RING_ROWS, NORMAL);
     cursor();
+}
+
+void term_audio_end(void)
+{
+    /* 显存对 CPU 没有可读回路径（读屏幕地址得到 0），不能用 RAM 快照恢复。
+     * 退出时重建普通终端：恢复标题 "terminal"、清屏、首行/光标归位，
+     * 回到空白的新输入行供原 REPL 继续打印提示符。旧屏幕与回看历史丢弃。 */
+    terminal_init();
 }
 
 void term_audio_put(unsigned app_row, unsigned column, char ch, enum text_style style)

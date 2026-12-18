@@ -53,7 +53,7 @@ static void execute(char *line) {
                 "  hello    Print a greeting",
                 "  time     Show uptime in seconds",
                 "  fib N    Print Fibonacci number N (0..47)",
-                "  audio    Enter player / synth (does not return)"
+                "  audio    Enter player / synth (Ctrl+C exits; quit at HOME/synth)"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
@@ -71,7 +71,8 @@ static void execute(char *line) {
         if (*arg) {
             term_print("Usage: audio", ERROR_TEXT);
         } else {
-            audio_board_run();      /* 继承终端；无返回 terminal 的命令 */
+            audio_board_run();      /* 正常返回时已重建普通终端；继续原 REPL */
+            return;                 /* 屏幕已回到原输入位置，不再补空行 */
         }
     } else if (equal(cmd, "fib")) {
         fib(arg);

@@ -1,8 +1,12 @@
 /* audio 公共控制层：主页 / 整曲播放器 / 全参数单旋律 synth / 音色库。
  *
  * 一帧先让当前引擎算出一个样本，随后只在 AUDIO_READY 的空档里非阻塞取键并
- * 刷新至多 UI_CELLS_PER_STEP 个显示格。Ctrl+C / quit 只置退出请求，当前帧
- * 已算出的样本仍交付后才切回主页。播放器进度只做递增/比较，不做除法。 */
+ * 刷新至多 UI_CELLS_PER_STEP 个显示格。没有脏行时 UI 不做 O(SCREEN_ROWS)
+ * 的扫描；播放器整屏只在出声前绘一次，此后进度只补发真正变化的格子。
+ * Ctrl+C / quit 只置退出请求：当前帧
+ * 已算出的样本照常按握手交付，若它不是 MID 再送一个 MID 让 PWM 停在静音，
+ * 然后 audio_app_run 正常返回 terminal，之后不再触碰音频/UI/键盘。
+ * 进度推进只做递增/比较；秒和百分比显示才更新，除以 10 取数字是编译期常量。 */
 #include <stdint.h>
 #include "audio_app.h"
 #include "audio-decoder/src/config/song_info.h"
@@ -110,6 +114,8 @@ typedef struct {
     uint8_t screen[SCREEN_ROWS][SCREEN_COLS];
     uint8_t style[SCREEN_ROWS];
     uint8_t dirty[SCREEN_ROWS];
+    unsigned dirty_rows;
+    uint8_t player_paint;
     int active_row;
     unsigned active_col;
     unsigned cursor_row, cursor_col, cursor_visible;
@@ -144,6 +150,8 @@ static const char g_play_art[7][48] = {
 
 static const char *const g_cmd_line =
     "  CMDS: set/adjust <p> <v> | view <page> | new | save [name] | quit";
+static const char *const g_exit_hint =
+    "  quit or Ctrl+C: leave audio for terminal; unsaved edits lost";
 static const char *const g_pages[5] = { "FX", "WAVE", "ENV", "LFO", "BANK" };
 static const char *const g_page_cmd[5] = { "fx", "wave", "env", "lfo", "bank" };
 
@@ -188,21 +196,17 @@ static void msg_int(char *dst, unsigned *len, int v)
 
 static void mark_row(AudioApp *a, unsigned row)
 {
-    if (row < SCREEN_ROWS) a->dirty[row] = 1u;
+    if (row < SCREEN_ROWS && !a->dirty[row]) {
+        a->dirty[row] = 1u;
+        a->dirty_rows++;
+    }
 }
 
 static void mark_all(AudioApp *a)
 {
     unsigned r;
     for (r = 0u; r < SCREEN_ROWS; r++) a->dirty[r] = 1u;
-}
-
-static void clear_input(AudioApp *a)
-{
-    a->input_len = 0u;
-    a->input_overflow = 0u;
-    a->input[0] = 0;
-    mark_row(a, 27u);
+    a->dirty_rows = SCREEN_ROWS;
 }
 
 static void set_output(AudioApp *a, unsigned style, const char *text)
@@ -445,7 +449,8 @@ static void format_home_row(AudioApp *a, unsigned row, char *b)
     case 16u: put_rule(b); break;
     case 18u: row_text(b, 2u, "play     Play the full song once, then return here."); break;
     case 20u: row_text(b, 2u, "synth    Loop one melody and reshape its sound without stopping."); break;
-    case 24u: row_text(b, 2u, "CMDS: play | synth"); break;
+    case 22u: row_text(b, 2u, "quit     Leave audio and return to the terminal prompt."); break;
+    case 24u: row_text(b, 2u, "CMDS: play | synth | quit    Ctrl+C: exit audio"); break;
     case 26u: case 29u: break;
     case 27u:
         row_text(b, 1u, " audio> ");
@@ -485,8 +490,8 @@ static void format_player_row(AudioApp *a, unsigned row, char *b)
         break;
     }
     case 23u: put_rule(b); break;
-    case 24u: row_text(b, 2u, "Ctrl+C     stop this pass and return to audio"); break;
-    case 25u: row_text(b, 2u, "Auto       return after the final sample"); break;
+    case 24u: row_text(b, 2u, "Ctrl+C     Leave audio now and return to the terminal"); break;
+    case 25u: row_text(b, 2u, "Auto       return to audio HOME after the final sample"); break;
     case 27u: row_center(b, "P L A Y I N G"); break;
     default: break;
     }
@@ -537,6 +542,7 @@ static void format_synth_row(AudioApp *a, unsigned row, char *b)
     if (row == 0u || row == 29u) return;
     if (row == 26u) { row_hborder(b); return; }
     if (row == 1u) { format_header_row(a, b); return; }
+    if (row == 2u) { row_text(b, 1u, g_exit_hint); return; }
     if (row == 3u) { format_tabs_active(a, b); return; }
     if (row == 4u) { put_rule(b); return; }
     if (row == 25u) { row_text(b, 1u, g_cmd_line); return; }
@@ -640,8 +646,8 @@ static uint8_t format_row(AudioApp *a, unsigned row, char *b)
         else if (row == 5u || row == 15u || row == 27u) style = S_PROMPT;
         else if (row == 19u || row == 21u) style = S_RESULT;
     } else {
-        if (row == 1u || row == 2u) style = S_TITLE;
-        else if (row == 3u) style = S_PROMPT;
+        if (row == 1u) style = S_TITLE;
+        else if (row == 2u || row == 3u) style = S_PROMPT;
         else if (row == 23u || row == 24u) style = S_PROMPT;
         else if (row == 25u) style = S_PROMPT;
         else if (row == 27u) style = S_PROMPT;
@@ -658,6 +664,9 @@ static uint8_t format_row(AudioApp *a, unsigned row, char *b)
 static void ui_put_next(AudioApp *a, const AudioPlatform *p)
 {
     unsigned r;
+    /* 绝大多数音频帧没有新画面。不要为四次空刷新各扫描 30 个脏标志：
+     * 50 MHz 上每样本只有约 2268 周期，这段空转足以让整曲播放欠载。 */
+    if (a->active_row < 0 && !a->dirty_rows) return;
     if (a->active_row < 0) {
         int picked = -1;
         char line[SCREEN_COLS + 1u];
@@ -665,6 +674,7 @@ static void ui_put_next(AudioApp *a, const AudioPlatform *p)
         if (picked < 0) return;
         r = (unsigned)picked;
         a->dirty[r] = 0u;
+        a->dirty_rows--;
         a->style[r] = format_row(a, r, line);
         { unsigned c; for (c = 0u; c < SCREEN_COLS; c++) a->screen[r][c] = (uint8_t)line[c]; }
         a->active_row = (int)r;
@@ -674,6 +684,35 @@ static void ui_put_next(AudioApp *a, const AudioPlatform *p)
     p->put_cell(r, a->active_col, (char)a->screen[r][a->active_col], a->style[r]);
     a->active_col++;
     if (a->active_col >= SCREEN_COLS) a->active_row = -1;
+}
+
+/* 播放器动态字段只改变化的格子。整行重排/重发会与 decoder 最重样本叠加
+ * 超过 2268 周期预算，所以首次整屏在出声前完成，之后只发这些增量。 */
+static void set_player_cell(AudioApp *a, const AudioPlatform *p,
+                            unsigned row, unsigned col, char ch)
+{
+    uint8_t cell = (uint8_t)ch;
+    if (a->screen[row][col] == cell) return;
+    a->screen[row][col] = cell;
+    p->put_cell(row, col, ch, S_RESULT);
+}
+
+static void paint_player_now(AudioApp *a, const AudioPlatform *p)
+{
+    unsigned r, c;
+    char line[SCREEN_COLS + 1u];
+    for (r = 0u; r < SCREEN_ROWS; r++) {
+        uint8_t style = format_row(a, r, line);
+        a->style[r] = style;
+        a->dirty[r] = 0u;
+        for (c = 0u; c < SCREEN_COLS; c++) {
+            a->screen[r][c] = (uint8_t)line[c];
+            p->put_cell(r, c, line[c], style);
+        }
+    }
+    a->dirty_rows = 0u;
+    a->active_row = -1;
+    a->player_paint = 0u;
 }
 
 static void sync_cursor(AudioApp *a, const AudioPlatform *p)
@@ -913,6 +952,7 @@ static void execute_synth_line(AudioApp *a)
 static void finish_to_home(AudioApp *a)
 {
     a->mode = M_HOME;
+    a->player_paint = 0u;
     a->exit_req = 0u;
     a->active_row = -1;
     a->input_len = 0u;
@@ -936,6 +976,7 @@ static void start_player(AudioApp *a)
     progress_init(&a->progress, len, AUDIO_FS);
     a->play_n = 0u;
     a->mode = M_PLAYER;
+    a->player_paint = 1u;
     a->exit_req = 0u;
     a->active_row = -1;
     a->input_len = 0u; a->input[0] = 0;
@@ -971,7 +1012,8 @@ static void execute_home(AudioApp *a)
     if (start == len) return;
     if (len - start == 4u && str_eq_n(a->input + start, "play", 4u)) start_player(a);
     else if (len - start == 5u && str_eq_n(a->input + start, "synth", 5u)) start_synth(a);
-    else set_output(a, S_ERROR, "ERR: unknown command (use play or synth)");
+    else if (len - start == 4u && str_eq_n(a->input + start, "quit", 4u)) a->exit_req = 1u;
+    else set_output(a, S_ERROR, "ERR: unknown command (use play, synth or quit)");
 }
 
 static void bank_move(AudioApp *a, int delta)
@@ -1059,9 +1101,7 @@ static void synth_key(AudioApp *a, int key)
 static void home_key(AudioApp *a, int key)
 {
     if (key == KEY_CTRL_C) {
-        clear_input(a);
-        a->output[0] = 0;
-        mark_row(a, 28u);
+        a->exit_req = 1u;
     } else if (key == '\r') {
         a->input[a->input_len] = 0;
         if (a->input_overflow) set_output(a, S_ERROR, "ERR: command too long");
@@ -1098,21 +1138,40 @@ static Frame produce(AudioApp *a)
     return f;
 }
 
-static void after_publish(AudioApp *a, Frame f)
+static void after_publish(AudioApp *a, Frame f, const AudioPlatform *p)
 {
     if (f.mode == M_PLAYER && a->mode == M_PLAYER) {
+        uint8_t old_bar = a->progress.bar;
         uint8_t changed = progress_advance(&a->progress, AUDIO_FS);
         a->play_n++;
-        if (a->exit_req || a->progress.played >= a->progress.total) finish_to_home(a);
+        if (a->progress.played >= a->progress.total) finish_to_home(a);
         else {
-            if (changed & (1u | 4u)) mark_row(a, 19u);
-            if (changed & 2u) mark_row(a, 21u);
+            if (changed & (1u | 4u)) {
+                const SynthProgress *q = &a->progress;
+                set_player_cell(a, p, 19u, 13u, (char)('0' + q->minutes / 10u));
+                set_player_cell(a, p, 19u, 14u, (char)('0' + q->minutes % 10u));
+                set_player_cell(a, p, 19u, 16u, (char)('0' + q->seconds / 10u));
+                set_player_cell(a, p, 19u, 17u, (char)('0' + q->seconds % 10u));
+                set_player_cell(a, p, 19u, 54u, q->percent >= 100u ? '1' : ' ');
+                set_player_cell(a, p, 19u, 55u, (char)('0' + (q->percent / 10u) % 10u));
+                set_player_cell(a, p, 19u, 56u, (char)('0' + q->percent % 10u));
+            }
+            if (changed & 2u) {
+                unsigned i;
+                for (i = old_bar; i < a->progress.bar; i++)
+                    set_player_cell(a, p, 21u, 3u + i, '#');
+            }
         }
-    } else if (f.mode == M_SYNTH && a->mode == M_SYNTH) {
-        if (a->exit_req) finish_to_home(a);
-    } else if (a->exit_req) {
-        a->exit_req = 0u;
     }
+}
+
+/* 退出请求已生效：已算出的样本写完以后，如果它不是中点，就等下一次 ready
+ * 写一个 MID 样本，把 PWM 停在静音电平后再交还控制权。 */
+static void park_audio_output(const AudioPlatform *platform, uint8_t delivered)
+{
+    if (delivered == (uint8_t)AUDIO_MID) return;
+    while (!platform->ready()) { }
+    platform->write_sample((uint8_t)AUDIO_MID);
 }
 
 void audio_app_run(const AudioPlatform *platform)
@@ -1123,31 +1182,41 @@ void audio_app_run(const AudioPlatform *platform)
     a->play_n = 0u; a->input_len = 0u; a->input_overflow = 0u; a->input[0] = 0;
     a->output[0] = 0; a->output_style = S_NORMAL;
     a->bank_sel = 0u; a->bank_scroll = 0u; a->active_row = -1; a->active_col = 0u;
+    a->player_paint = 0u;
     a->cursor_set = 0u; a->cursor_row = a->cursor_col = a->cursor_visible = 0u;
     for (i = 0u; i < SCREEN_ROWS; i++) { a->dirty[i] = 1u; a->screen[i][0] = 0u; }
+    a->dirty_rows = SCREEN_ROWS;
     for (;;) {
         Frame f;
         unsigned k;
-        if (platform->stop && platform->stop()) return;
+        int key;
+        /* 进入播放器时先备好整屏：此时 PWM 仍保持 HOME 的中点静音，不丢样本。 */
+        if (a->mode == M_PLAYER && a->player_paint) paint_player_now(a, platform);
         f = produce(a);
-        {
-            /* 只在已算出本帧样本后取键；一个空档最多一个键、少量显存写入。 */
-            int key = platform->poll_key();
-            if (key >= 0) handle_key(a, key);
+        /* 只在已算出本帧样本后取键；一个空档最多一个键、少量显存写入。 */
+        key = platform->poll_key();
+        if (key >= 0) handle_key(a, key);
+        if (!a->exit_req) {
             for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
             sync_cursor(a, platform);
-        }
-        while (!platform->ready()) {
-            if (platform->stop && platform->stop()) return;
-            {
-                int key = platform->poll_key();
+            while (!platform->ready()) {
+                key = platform->poll_key();
                 if (key >= 0) handle_key(a, key);
-                for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
-                sync_cursor(a, platform);
+                if (!a->exit_req) {
+                    for (k = 0u; k < UI_CELLS_PER_STEP; k++) ui_put_next(a, platform);
+                    sync_cursor(a, platform);
+                }
             }
+        } else {
+            /* 退出请求优先：不再取键、不再刷屏，只等本帧样本的发送空档。 */
+            while (!platform->ready()) { }
         }
         platform->write_sample(f.sample);
-        after_publish(a, f);
-        if (platform->stop && platform->stop()) return;
+        if (a->exit_req) {
+            park_audio_output(platform, f.sample);
+            finish_to_home(a);      /* 清 UI/输入状态并清 exit_req；不保存音色 */
+            return;
+        }
+        after_publish(a, f, platform);
     }
 }

@@ -1,4 +1,5 @@
-/* lab12 板端适配：MMIO 写样本/取键 + 现有 VGA 终端固定屏。 */
+/* lab12 板端适配：MMIO 写样本/取键 + 现有 VGA 终端固定屏。
+ * 退出时停止写音频/UI，逐键消费并弹出键盘 FIFO 中的残留键入，再重建普通终端。 */
 #include "audio_app.h"
 #include "../terminal.h"
 #include "../mmio.h"
@@ -33,11 +34,19 @@ static void board_cursor(unsigned row, unsigned col, unsigned visible)
     term_audio_cursor(row, col, visible);
 }
 
+/* 只读取并消费 FIFO 已有键；每次 KEY_POP 都发生在读走该键之后。 */
+static void board_drain_keys(void)
+{
+    while (board_poll_key() >= 0) { }
+}
+
 void audio_board_run(void)
 {
     static const AudioPlatform platform = {
-        board_ready, board_write, board_poll_key, board_put_cell, board_cursor, 0
+        board_ready, board_write, board_poll_key, board_put_cell, board_cursor
     };
     term_audio_begin();
     audio_app_run(&platform);
+    board_drain_keys();
+    term_audio_end();
 }

@@ -19,12 +19,17 @@
 | `time` | 显示从最近一次复位起经过的整秒数 |
 | `fib 10` | 输出 `55`。采用 F(0) = 0 和 F(1) = 1，参数范围为 0–47 |
 | `fib 48` | 提示 `Usage: fib n (0..47)` |
-| `audio` | 继承终端进入音频界面：`play` 整曲播一遍，`synth` 进入单旋律合成器；仅复位返回原 terminal |
+| `audio` | 进入音频界面：`play` 整曲播一遍，`synth` 进入单旋律合成器；`quit` 或 Ctrl+C 退出并重建普通 terminal |
 | 未知命令 | 输出 `Unknown Command` |
 
 音频界面的键位、命令、全部 27 个参数、`.data` 音色库和测试方法见
 [音频集成说明](firmware/audio/README.md)。进入 `audio` 后原终端命令不再接收；
-`play` 中 Ctrl+C 或曲毕自动回 audio HOME，`synth` 中 `quit` 或 Ctrl+C 回 HOME。
+在 audio HOME 输入 `quit`，或在 HOME、播放器、synth（含输入编辑）中按 Ctrl+C，
+都会把音频停在静音，然后重建标题为 `terminal` 的普通界面和新的输入行。VGA
+字符 RAM 对 CPU 只写，退出时无法读回旧画面，所以旧屏幕/回看历史会清空（已保存
+的 synth 音色库和运行秒数仍在）。返回后仍可继续输入 `help`、`time`、`fib`，
+也可再次进入 `audio`。`play` 自然播完一遍自动回 audio HOME；未保存的 synth
+音色修改在退出时丢弃。
 
 每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
 
@@ -88,7 +93,7 @@ make -C firmware
 
 ### 音频输出
 
-`AUD_PWM`（A11）由 [audio_mmio.v](rtl/audio/audio_mmio.v) 输出 8 位 PWM。载波固定 256 个时钟（50 MHz 下 195.3 kHz），样本值只在载波周期的起点更新，所以一个 PWM 周期内的占空比不会变化。每个样本的预算是 `CPU_HZ / AUDIO_HZ` ≈ 2268 个时钟（50 MHz），DSP 必须在这个预算内算完，否则会错过采样节拍、音高被拉低。
+`AUD_PWM`（A11）由 [audio_mmio.v](rtl/audio/audio_mmio.v) 输出 8 位 PWM。载波固定 256 个时钟（50 MHz 下 195.3 kHz），样本值只在载波周期的起点更新，所以一个 PWM 周期内的占空比不会变化。每个样本的预算是 `CPU_HZ / AUDIO_HZ` ≈ 2268 个时钟（50 MHz），DSP 必须在这个预算内算完，否则会错过采样节拍、音高被拉低。整曲播放时，控制层的取键和 VGA 刷新与 DSP 共用这份预算：进入播放器时先备好整屏，出声后只在真正有脏行时扫描，播放进度只增量更新发生变化的显示格；不能用逐样本重排整行或空转扫描 30 行来占掉实时余量。
 
 采样节奏由模块自己产生：分数累加器按 `CPU_HZ / AUDIO_HZ` 精确得到 22 050 Hz，每个周期把 `0x00500004` 的位 0 置 1；CPU 写 `0x00500000` 后该位自动清 0，写 `0x00500004` 也能清 0。合成器子项目 [firmware/audio/audio-decoder](firmware/audio/audio-decoder/) 的板级 HAL 通过下面的接口发布样本：
 
