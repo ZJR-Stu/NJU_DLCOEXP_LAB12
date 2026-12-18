@@ -337,15 +337,13 @@ static void format_table_header(char *b)
 
 static void format_header_row(AudioApp *a, char *b)
 {
-    unsigned right;
-    unsigned p;
+    unsigned right, n;
     row_init(b);
     row_text(b, 2u, "SYNTH / ");
     row_text(b, 10u, g_pages[a->page]);
     if (a->page == P_BANK) {
         unsigned used = asy_bank_saved_count();
         char tail[32];
-        unsigned n = 0u;
         const char *pre = "LOOP ON   BANK ";
         while (*pre) tail[n++] = *pre++;
         if (used >= 10u) tail[n++] = (char)('0' + used / 10u);
@@ -354,10 +352,21 @@ static void format_header_row(AudioApp *a, char *b)
         right = str_len(tail);
         row_text(b, 67u - right, tail);
     } else {
-        right = str_len("LOOP ON   1 TRACK   123.00 s");
-        row_text(b, 67u - right, "LOOP ON   1 TRACK   123.00 s");
+        char status[OUT_SIZE];
+        unsigned long total = (unsigned long)asy_length_samples();
+        unsigned whole = (unsigned)(total / AUDIO_FS);
+        unsigned frac = (unsigned)(((total % AUDIO_FS) * 100u + AUDIO_FS / 2u) / AUDIO_FS);
+        if (frac >= 100u) { whole++; frac = 0u; }
+        n = 0u;
+        msg_add(status, &n, "LOOP ON   1 TRACK   ");
+        msg_uint(status, &n, whole);
+        msg_add(status, &n, ".");
+        if (frac < 10u) msg_add(status, &n, "0");
+        msg_uint(status, &n, frac);
+        msg_add(status, &n, " s");
+        right = str_len(status);
+        row_text(b, 67u - right, status);
     }
-    (void)p;
 }
 
 static void format_tabs_active(AudioApp *a, char *b)

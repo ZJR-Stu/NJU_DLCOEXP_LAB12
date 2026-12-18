@@ -4,8 +4,8 @@
 与 decoder 的 SCR1 布局保持兼容，但生成器、资源符号都属于 synth：
     python tools/midi2score.py --song melody --out src/config \
         --timbres-map src/config/track_timbres_melody.txt \
-        --title "BrainiacManiac melody loop" \
-        data/melody/0-triangle-pluck-main.mid
+        --title "synth demo_midi" \
+        data/melody/demo_midi.mid
 
 输出：
     <out>/score_<song>.c    含 16 B 容器头 + payload 的 uint32_t 数组

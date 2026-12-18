@@ -72,9 +72,9 @@ static void test_api(void)
     CHECK(asy_init() == ASY_OK, "asy_init 成功");
     CHECK(asy_error() == 0, "资源细分错误码为 0");
     CHECK(asy_tracks() == 1u, "只绑定一条旋律轨");
-    CHECK((u32)ASY_SCORE_N_TRACKS == 1u && ASY_SCORE_N_EVENTS == 721u,
-          "资源为单轨首旋律（721 事件）");
-    CHECK(asy_length_samples() == 2712150u, "单遍长度来自这唯一一支旋律");
+    CHECK((u32)ASY_SCORE_N_TRACKS == 1u && ASY_SCORE_N_EVENTS == 110u,
+          "资源为 demo_midi 单轨旋律（110 事件）");
+    CHECK(asy_length_samples() == 264611u, "单遍长度来自这唯一一支旋律");
     CHECK(asy_position_samples() == 0u && asy_passes() == 0u, "初始位置/遍数");
     CHECK(asy_looping() == 1u, "init 默认持续循环");
     CHECK(asy_param_desc_of(ASY_PARAM_COUNT) == NULL, "越界 id 无描述");
@@ -430,7 +430,7 @@ static void test_playback_and_effects(void)
     }
     CHECK(i == n2, "关闭效果后重新逐字节等于默认基线");
 
-    /* 带效果跨过真实的 2,712,150 样本循环边界：第二遍由曲尾触发且保留
+    /* 带效果跨过真实的 264,611 样本循环边界：第二遍由曲尾触发且保留
      * 有限回声历史；重启后整段（含跨遍尾音）逐字节确定。 */
     {
         const u32 extra = 512u;

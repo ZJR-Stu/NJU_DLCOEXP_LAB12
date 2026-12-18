@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LEN = 2712150
+LEN = 264611
 TOTAL = 2 * LEN
 
 

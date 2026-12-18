@@ -266,7 +266,7 @@ int main(void)
     CK(snap_cr[0] == 27u && snap_cc[0] == 9u && snap_cv[0] == 1u);
     CK(snap_cr[1] == 27u && snap_cc[1] == 7u && snap_cv[1] == 1u);
 
-    HAS(1, "SYNTH / FX"); HAS(1, "CMDS: set/adjust"); FIELD(1, 7, 20, 8, "160"); FIELD(1, 8, 20, 8, "1");
+    HAS(1, "SYNTH / FX"); HAS(1, "12.00 s"); HAS(1, "CMDS: set/adjust"); FIELD(1, 7, 20, 8, "160"); FIELD(1, 8, 20, 8, "1");
     FIELD(1, 9, 20, 8, "50"); FIELD(1, 13, 20, 8, "1"); FIELD(1, 14, 20, 8, "12");
     CK(captured[2]); FIELD(2, 8, 20, 8, "1"); HAS(2, "ERR: delay_sounds out of range");
     CK(captured[3]); FIELD(3, 8, 20, 8, "4"); HAS(3, "OK: delay_sounds 1 -> 4 (live)");
@@ -345,7 +345,7 @@ int main(void)
     synth_init();
     CK(synth_error() == 0u);
     len = synth_length_samples();
-    CK(len == 2712150u);               /* current score: 123.00 s */
+    CK(len == 2712150u);               /* decoder full score remains unchanged: 123.00 s */
     stop_at = te2 + len + 1u + 220u;  /* one full pass, then enough frames to paint HOME */
     cap_frame[2] = stop_at;
     audio_app_run(&platform);

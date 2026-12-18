@@ -38,7 +38,7 @@ static void check_curve(uint32_t total, uint32_t fs)
 int main(void)
 {
     printf("progress: division-free advancement against per-sample reference\n");
-    check_curve(2712150u, 22050u); /* current decoder + synth score: 123.00 s */
+    check_curve(2712150u, 22050u); /* decoder full score unchanged: 123.00 s */
     check_curve(3064950u, 22050u); /* another exact-minute-divisible long score */
     check_curve(250u, 100u);       /* nondivisible by seconds, bar and percent */
     check_curve(12500u, 100u);     /* 2:05, exercises minute carry */

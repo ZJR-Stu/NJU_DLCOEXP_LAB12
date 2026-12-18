@@ -48,12 +48,12 @@ src/config/timbres.c: src/config/timbres.tmb tools/mk_timbres.py
 src/config/tonebank.c: src/config/timbres.tmb tools/mk_tonebank.py tools/mk_timbres.py
 	python tools/mk_tonebank.py
 
-src/config/score_melody.c: data/melody/0-triangle-pluck-main.mid \
+src/config/score_melody.c: data/melody/demo_midi.mid \
                            src/config/track_timbres_melody.txt tools/midi2score.py
 	python tools/midi2score.py --song melody --out src/config \
-	    --title "BrainiacManiac first melody loop" \
+	    --title "synth demo_midi" \
 	    --timbres-map src/config/track_timbres_melody.txt \
-	    data/melody/0-triangle-pluck-main.mid
+	    data/melody/demo_midi.mid
 
 $(TARGET): $(RENDER_SRC) $(HEADERS)
 	$(MK_BUILD)
@@ -68,9 +68,9 @@ resources:
 	python tools/mk_timbres.py src/config/timbres.tmb --out src/config
 	python tools/mk_tonebank.py
 	python tools/midi2score.py --song melody --out src/config \
-	    --title "BrainiacManiac first melody loop" \
+	    --title "synth demo_midi" \
 	    --timbres-map src/config/track_timbres_melody.txt \
-	    data/melody/0-triangle-pluck-main.mid
+	    data/melody/demo_midi.mid
 
 run: $(TARGET)
 	$(TARGET)

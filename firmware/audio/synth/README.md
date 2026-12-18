@@ -2,7 +2,7 @@
 
 本目录是 `firmware/audio/synth` 的独立 DSP 项目：源码、工具、MIDI、生成表、链接脚本、测试都在本目录内。**不编译、不 `include`、不链接、不读取旁边的 `audio-decoder`**；所有复用都先复制到本目录并改成本项目命名。最终 terminal/audio 集成由上一级 `firmware/audio/audio_app.c` 同时调用本目录公共 API 与 decoder，本目录的独立演示入口不参与最终链接。集成后的命令、键位、运行时 `.data` 音色库与测试见 [`../README.md`](../README.md)。
 
-> **集成更新（最终固件）**：新增 `src/dsp/tone.{c,h}`（22 个运行时音色字段、当前音符快照、32 槽工作/保存逻辑）和生成物 `src/config/tonebank.c`（18 个原库名字及 24 B 记录，32×40 B 全在可写 `.data`）。首次进入 synth 由 `asy_bank_enter()` 选择新建的方波持续音色；`new/save/切换/禁止重命名` 都在 `tone.c`。原独立 host 渲染入口仍由 `asy_init()` 的兼容默认（原 `lead-sine`）驱动，所以下面第 1～8 节的历史默认/渲染结果仍可用于回归；整曲渲染会因链接 `tonebank.c` 的实现变化而保持原 PCM（15942 项单测与两遍校验继续通过）。`make test` 还链接 `tonebank.c`；新边界测试位于上一级 `firmware/audio/tests`。
+> **集成更新（最终固件）**：新增 `src/dsp/tone.{c,h}`（22 个运行时音色字段、当前音符快照、32 槽工作/保存逻辑）和生成物 `src/config/tonebank.c`（18 个原库名字及 24 B 记录，32×40 B 全在可写 `.data`）。首次进入 synth 由 `asy_bank_enter()` 选择新建的方波持续音色；`new/save/切换/禁止重命名` 都在 `tone.c`。原独立 host 渲染入口仍由 `asy_init()` 的兼容默认（`lead-sine`）驱动。当前唯一素材已更新为上传的 `demo_midi.mid`，原音高、不移调；第 7 节记录本次新素材的实际基础回归。`make test` 还链接 `tonebank.c`；新边界测试位于上一级 `firmware/audio/tests`。
 
 设计目标仍是 lab12：RV32IM、22 050 Hz、8 位无符号 PWM、中点 128、纯整数 DSP、无浮点、无 `malloc`。
 
@@ -10,11 +10,11 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 循环素材 | 仅一份 `data/melody/0-triangle-pluck-main.mid`（BrainiacManiac 的首旋律，从 decoder 素材复制后原样保存） |
-| 素材校验 | 5 842 B，SHA-256 `d102843afbde5bad6d3e52e4e8883c4cf5fd9a00aef5000cf2a14f7d37a68e5e` |
-| 乐谱 | 由本目录 `tools/midi2score.py` 从这份副本生成；**1 条轨、721 个音符事件、123.00 s = 2 712 150 样本** |
-| 轨映射 | `src/config/track_timbres_melody.txt`：`0 = 0, +12`，即 `lead-sine`（triangle）升 12 半音 |
-| SCR1 数据 | `asy_score_blob`，11 576 B，CRC32 `0xD82E28A9`，4 B 对齐 |
+| 循环素材 | 仅一份 `data/melody/demo_midi.mid`（当前上传的 synth 演示旋律，原样保存） |
+| 素材校验 | 944 B，SHA-256 `31e8682d9d1d633837dfea7107de16e05816bca0631dfa1141d8a48e1f32f184` |
+| 乐谱 | 由本目录 `tools/midi2score.py` 从这份副本生成；**1 条轨、110 个音符事件、264 611 样本（12.00 s）** |
+| 轨映射 | `src/config/track_timbres_melody.txt`：`0 = 0`，即音色 0 `lead-sine`，**不移调** |
+| SCR1 数据 | `asy_score_blob`，1 800 B，CRC32 `0x39C10BDA`，4 B 对齐 |
 | 新增函数参数 | 有限线性回声 `delay`；失谐齐奏 `detune`；统一单参数 get/set/adjust |
 | 播放 | 拉取式 `asy_next_sample()`；默认 `loop=1`，自动持续循环这一支旋律 |
 | 主机产物 | `build/out.wav`（默认两整遍 246 s）、`build/preview-{echo,detune,combined}.wav`（各 12 s） |
@@ -47,8 +47,8 @@ Linux/macOS 可用 `make clean wav test`，工具链前缀可用 `CROSS=` 覆盖
 build/render.exe [正整数秒数 [delay_ms delay_sounds delay_decay detune_sounds detune_cents]]
 ```
 
-- 不带参数：渲染 **2 × 2 712 150 = 5 424 300 样本（246 s）**，第二遍由曲尾自动切入，不是手动调用两次 `init`。
-- `build/render.exe 123`：渲染一整遍默认旁路。
+- 不带参数：渲染 **2 × 264 611 = 529 222 样本（24 s）**，第二遍由曲尾自动切入，不是手动调用两次 `init`。
+- `build/render.exe 12`：渲染 12 s 默认旁路；完整一遍长度由乐谱计算为 264 611 样本。
 - `build/render.exe 12 160 4 75 1 0`：12 s，延迟 160 ms、总 4 声（原声+3 回声）、第一层 75%、detune 关。
 - `build/render.exe 12 0 1 0 3 12`：12 s，仅三副本失谐，±12 cents。
 - 后五参数逐个经 `asy_set_param`；如 `sounds=10`、`detune_cents=51` 会打印 `status=2` 并以退出码 3 结束，不会渲染。
@@ -141,7 +141,7 @@ uint8_t    asy_next_sample(void); // 纯拉取一个样本，不阻塞、不等�
 
 ### 4.2 持续循环的精确语义
 
-- 绑定资源计出 `len = max(t + dur_ms*22050/1000)` = **2 712 150**。`asy_next_sample()` 内部持有当前位置。`pos==len` 表示本遍已渲染完；下一次拉取若 `loop=1` 自动从 0 重排。
+- 绑定资源计出 `len = max(t + dur_ms*22050/1000)` = **264 611**。`asy_next_sample()` 内部持有当前位置。`pos==len` 表示本遍已渲染完；下一次拉取若 `loop=1` 自动从 0 重排。
 - 自动环绕时：声部、音序器游标复位；**保留有限回声历史**，所以上一遍末音的 1–3 层回声尾音可叠在下一遍开头，不会在循环点硬切；噪声 LFSR 连续推进不重置。`asy_passes()` 在第一次自动环绕时由 0 变 1。`asy_restart()` 才显式清回声和噪声并回位置 0。
 - `loop=0` 且放满一遍后，后续拉取返回 `OUT_MID=128`，位置保持 `len`，不增 passes；重新设 `loop=1` 后下一次拉取切入下一遍。非循环模式没有额外拖尾渲染，回声尾音不单独 drain。
 - 默认 host 两遍渲染：第一遍结束时 `pos==len, passes==0`；恰好 2 遍结束后 `pos==len, passes==1`。默认旁路且当前旋律为无噪声 triangle，两遍逐样本完全相同。带效果跨遍整体确定，单测在真实曲长边界外多拉 512 样本验证。
@@ -160,7 +160,7 @@ synth/
 ├── README.md                 本文件
 ├── Makefile                  host 构建/渲染/测试（无 decoder 路径）
 ├── Makefile.board            RV32IM 镜像 + rvsim 周期验收
-├── data/melody/0-triangle-pluck-main.mid   唯一 MIDI 副本（5842 B）
+├── data/melody/demo_midi.mid   唯一 MIDI（944 B，当前上传素材原样保存）
 ├── board/{startup.S,sections.ld,make_mem.py}  独立板端脚手架副本
 ├── tools/
 │   ├── midi2score.py         副本：单轨 SCR1，符号改 asy_score_blob
@@ -200,15 +200,14 @@ synth/
 
 | 检查 | 结果 |
 | --- | --- |
-| `mingw32-make verify` C 单测 | **15 942 项检查全部通过**；含范围/非法值/相对调整溢出、Q15 表、副本增删、回声脉冲/连续激励/最大环边界/更改延迟清历史、真实 2 712 150 样本循环与带效果跨遍 512 样本确定性 |
-| `tests/test_synth_tools.py` | **100 项检查通过**：唯一 MIDI 哈希、原样副本、重建 SCR1 与 C 数组逐事件相等、单轨/721事件/123s/CRC、TMB1校验、运行源码无 decoder 路径 |
-| `tests/check_render.py` | 默认两整遍 **5 424 300 样本 / 246.00 s**；范围 **98..156**，无满幅样本；第一遍与第二遍逐样本一致；WAV PCM 与 txt 逐字节一致 |
-| 原 decoder 参考回归（临时副本） | 用**未修改的 decoder 源码与工具**在系统临时目录对同一支 MIDI 生成单轨参考，默认旁路前 **2 712 150 样本逐字节零差异**；参考多出的是原 host 自带的 441 样本收尾，不属于本引擎 |
+| `mingw32-make verify` C 单测 | **15 942 项检查全部通过**；含范围/非法值/相对调整溢出、Q15 表、副本增删、回声脉冲/连续激励/最大环边界/更改延迟清历史、真实 264 611 样本循环与带效果跨遍 512 样本确定性 |
+| `tests/test_synth_tools.py` | **108 项检查通过**：demo_midi 哈希、原样副本、重建 SCR1 与 C 数组逐事件相等、单轨/110事件/12秒/CRC、原调不移调、57 条重叠告警与 TMB1 校验、运行源码无 decoder 路径 |
+| `tests/check_render.py` | 默认两整遍 **529 222 样本 / 24.00 s**；范围 **98..156**，平均绝对偏移12.469，无满幅样本；第一遍与第二遍逐样本一致；WAV PCM 与 txt 逐字节一致 |
 | 独立 RV32IM 编译 | `riscv-none-elf-gcc 15.2.0`，`-march=rv32im -O2 -flto`，`-Wall -Wextra -Wshadow -Werror` 零警告，生成 program/data mem 成功 |
 
 ### 7.1 周期模型（`tools/rvsim.c`，不是上板示波器实测）
 
-每模型样本预算 2268 周期（50 MHz / 22 050 Hz）。仿真连续运行 2 712 151 个样本，覆盖完整一遍并跨一次循环；样本 0 含 init 不算稳态统计。四个 `ASY_BENCH` 配置：
+每模型样本预算 2268 周期（50 MHz / 22 050 Hz）。下面的表是**旧旋律历史测量**，本次只换了 demo_midi、未重新跑四档周期模型，不能当作新旋律的实测周期：
 
 | 固件效果配置 | 实测最坏模型样本（周期） | 估算平均（周期/样本） | 超过 2268 的样本 |
 | --- | ---: | ---: | ---: |
