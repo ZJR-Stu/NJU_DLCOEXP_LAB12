@@ -110,3 +110,36 @@ char term_read(void) {
         }
     }
 }
+
+void term_audio_begin(void)
+{
+    unsigned i;
+    VGA_CURSOR = VGA_HIDE_CURSOR;
+    first = row = history = back = 0u;
+    col = LEFT;
+    VGA_FIRST_ROW = 0u;
+    for (i = 0u; i < BODY_ROWS; ++i)
+        clear_row(i, NORMAL);
+    clear_row(RING_ROWS, NORMAL);
+    cursor();
+}
+
+void term_audio_put(unsigned app_row, unsigned column, char ch, enum text_style style)
+{
+    unsigned physical;
+    if (column >= COLS) return;
+    physical = app_row == 0u ? RING_ROWS : app_row - 1u;
+    if (physical > RING_ROWS) return;
+    TEXT_CELLS[physical * STRIDE + column] = ((unsigned)style << 8) | (unsigned char)ch;
+}
+
+void term_audio_cursor(unsigned app_row, unsigned column, unsigned visible)
+{
+    unsigned physical;
+    if (app_row == 0u || app_row > BODY_ROWS || column >= COLS) {
+        VGA_CURSOR = VGA_ENABLED | VGA_HIDE_CURSOR | (RING_ROWS << 7);
+        return;
+    }
+    physical = app_row - 1u;
+    VGA_CURSOR = VGA_ENABLED | (visible ? 0u : VGA_HIDE_CURSOR) | (physical << 7) | column;
+}

@@ -1,5 +1,6 @@
 #include "mmio.h"
 #include "terminal.h"
+#include "audio/audio_app.h"
 
 static int equal(const char *a, const char *b) {
     while (*a && *a == *b) { ++a; ++b; }
@@ -51,7 +52,8 @@ static void execute(char *line) {
                 "  help     Show this command list",
                 "  hello    Print a greeting",
                 "  time     Show uptime in seconds",
-                "  fib N    Print Fibonacci number N (0..47)"
+                "  fib N    Print Fibonacci number N (0..47)",
+                "  audio    Enter player / synth (does not return)"
             };
             for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
                 if (i) term_newline();
@@ -65,6 +67,12 @@ static void execute(char *line) {
         term_print("Uptime: ", RESULT);
         term_unsigned(seconds);
         term_print(" s", RESULT);
+    } else if (equal(cmd, "audio")) {
+        if (*arg) {
+            term_print("Usage: audio", ERROR_TEXT);
+        } else {
+            audio_board_run();      /* 继承终端；无返回 terminal 的命令 */
+        }
     } else if (equal(cmd, "fib")) {
         fib(arg);
     } else {

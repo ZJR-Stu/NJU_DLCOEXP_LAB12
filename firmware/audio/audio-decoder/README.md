@@ -1,5 +1,7 @@
 # 实时音频合成器（RV32I FPGA）· x86 参考实现
 
+> **集成更新**：最终 terminal 固件通过上一级 `firmware/audio/audio_app.c` 链接本目录 DSP。新增 `src/config/song_info.h`（`AUDIO_SONG_TITLE`，`config.h` 转发）供播放器显示；新增 `src/dsp/progress.{c,h}`，在进入播放器时预计算秒数、32 格和 100 个百分比边界，逐样本热路径仅递增/比较，无除法、浮点或计时器 MMIO。`synth_init()` 现在也调用 `osc_reset()`，使中途 Ctrl+C 后重新 `play` 能从相同固定噪声种子开始，整曲重播逐字节确定。本目录原有独立 host/板端入口和测试保留；`progress.c` 会被通配源文件编入，但不改变 DSP 样本结果。完整音频界面、命令和最终镜像资源见 [`../README.md`](../README.md)。
+
 Nexys A7-100T / RV32IM @ 100 MHz · 22 050 Hz · 8 bit PWM。
 **本轮验收已完成**：x86 端 139 s 全曲渲染，输出可播放的 8 bit 无符号 WAV。
 板端只约束"单样本 < 4535 周期"，实现与验收后置；DSP 源码 host 与板端共用（不变量 I8）。
@@ -187,7 +189,6 @@ gcc -std=c99 -O2 -DHOST_TEST=1 -Isrc -Isrc/config -Isrc/dsp \
 - `hal_board.c` 里的 PWM 占位地址是 `0x80000000`，上板前替换；**DSP 侧一行不用改**。
 - `src/config/score_*.c` 用 `uint32_t[]` 承载 4 B 对齐的资源，RV32I 上无非对齐访问。
 - 本轮按约定**不做上电 CRC 校验**（头部字段与 CRC 已生成，`synth.c` 只校验 magic/version/长度/采样率/轨数）。
-
 
 
 

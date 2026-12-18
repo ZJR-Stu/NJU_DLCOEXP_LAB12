@@ -12,6 +12,9 @@
 #define CYCLES_PER_SAMPLE   2268u    /* I1 板端每样本周期预算 (50 MHz / 22050 Hz = 2267.6) */
 #define PWM_CARRIER         256u     /* I7 PWM 载波周期（CPU 周期，50 MHz → 195.3 kHz）  */
 
+/* 终端播放器显示用的歌曲信息。 */
+#include "song_info.h"
+
 /* ------------------------------- 轨道 / 声部 ------------------------------- */
 /* 固定轨数 = 声部槽数。改这一处即可（§2.3 "VOICES 未定，我填"；I1 描述为 11） */
 #define VOICES              11
@@ -73,8 +76,6 @@ typedef char config_voices_positive[(VOICES > 0 && VOICES <= 255) ? 1 : -1];
 typedef char config_fs_positive[(FS > 0) ? 1 : -1];
 
 #endif /* CONFIG_H */
-
-
 
 
 

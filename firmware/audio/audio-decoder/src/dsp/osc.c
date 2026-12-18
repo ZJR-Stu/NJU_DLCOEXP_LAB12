@@ -41,6 +41,11 @@ static inline u8 osc_ease(u8 t)
 /* 噪声状态：全局一份，种子来自 config（固定 ⇒ 满足 I9 确定性） */
 static u16 g_lfsr = OSC_NOISE_SEED;
 
+void osc_reset(void)
+{
+    g_lfsr = OSC_NOISE_SEED;
+}
+
 u8 osc_render(u8 idx, u8 x)
 {
     switch (idx) {

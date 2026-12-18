@@ -13,6 +13,7 @@
 #include "osc.h"
 #include "tables.h"
 #include "params.h"
+#include "tone.h"
 #include "../config/timbres.h"
 
 #define ASY_TIMBRES_BASE_OFF  20u       /* TMB1 16 B 容器头 + 4 B payload 头 */
@@ -21,14 +22,6 @@
  * L=1 不经平均乘法，保持原式 (s*vol*e)>>16 逐字节一致。 */
 #define ASY_COPY_NORM2  32768
 #define ASY_COPY_NORM3  21845
-
-static const AsyTimb *timbre_get(u8 idx)
-{
-    if (idx >= ASY_TIMBRES_N)
-        idx = 0u;
-    return (const AsyTimb *)((const u8 *)asy_timbres_blob
-                           + ASY_TIMBRES_BASE_OFF + (u32)idx * ASY_TIMBRES_REC_BYTES);
-}
 
 /* 根据当前参数设置本声部的副本数、各副本基础步进；保留已有副本相位。
  * 新增副本从主副本当前相位启动，避免突兀的随机相位；移除副本只丢状态。 */
@@ -81,9 +74,13 @@ void asy_voice_reset(AsyVoice *v)
 
 void asy_voice_start(AsyVoice *v, const u8 *ev)
 {
-    const AsyTimb *t = timbre_get(ASY_EV_TIMBRE(ev));
+    const AsyTimb *t;
     const AsyParams *p = asy_params_current();
 
+    /* 只在音符边界冻结音色。当前音符随后始终读 g_playing，界面改工作副本
+     * 不会改变已经开始的包络/LFO 步长；下个 note-on 原子采用新音色。 */
+    asy_tone_latch();
+    t = asy_tone_playing();
     if (t->osc_idx == 0u) {              /* 静音音色：整声部短路 */
         v->active = 0u;
         v->copies = 0u;
@@ -107,15 +104,13 @@ void asy_voice_start(AsyVoice *v, const u8 *ev)
 
 i32 asy_voice_render(AsyVoice *v, u32 now)
 {
-    const AsyTimb *t;
+    const AsyTimb *t = asy_tone_playing();
     const AsyParams *p = asy_params_current();
     i32 pm = 0, sacc = 0, s, vol, e;
     u8 k;
 
     if (!v->active)
         return 0;
-    t = timbre_get(v->timbre);
-
     /* 运行时调 detune 不必停播：下一采样为所有活跃声部同步副本配置。
      * 无平滑/渐变，可能有短暂相位与平均增益跳变（接口文档已声明）。 */
     if (v->detune_epoch != p->detune_epoch)

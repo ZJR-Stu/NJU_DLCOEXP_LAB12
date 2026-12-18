@@ -14,5 +14,5 @@ SECTIONS {
         __bss_end = .;
     } > RAM
     __stack_top = ORIGIN(RAM) + LENGTH(RAM);
-    ASSERT(__bss_end + 1024 <= __stack_top, "Insufficient stack space")
+    ASSERT(__bss_end + 8192 <= __stack_top, "Insufficient stack space (8 KiB reserve)")
 }

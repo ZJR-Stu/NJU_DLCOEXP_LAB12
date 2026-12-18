@@ -1,6 +1,6 @@
 # NJU DLCOEXP Lab 12 · RV32I 终端
 
-在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。仓库包含完整 RTL、字模、固件镜像、仿真模型和预编译位流。
+在 Nexys A7-100T 上运行的五级流水线 RISC-V 计算机。通过 USB 键盘输入命令，CPU 执行裸机 C 程序，结果显示在 VGA 屏幕上。终端现已集成实时音频：输入 `audio` 后可以完整播放多轨曲目，或进入单旋律循环合成器编辑全部音色参数并管理 RAM 音色库。仓库包含完整 RTL、字模、固件镜像、仿真模型和编译得到的位流。
 
 [上板位流](build/lab12_top.bit) · [Vivado 工程](lab12.xpr) · [命令实现](firmware/main.c) · [系统测试](sim/lab12_top_test.v)
 
@@ -19,7 +19,12 @@
 | `time` | 显示从最近一次复位起经过的整秒数 |
 | `fib 10` | 输出 `55`。采用 F(0) = 0 和 F(1) = 1，参数范围为 0–47 |
 | `fib 48` | 提示 `Usage: fib n (0..47)` |
+| `audio` | 继承终端进入音频界面：`play` 整曲播一遍，`synth` 进入单旋律合成器；仅复位返回原 terminal |
 | 未知命令 | 输出 `Unknown Command` |
+
+音频界面的键位、命令、全部 27 个参数、`.data` 音色库和测试方法见
+[音频集成说明](firmware/audio/README.md)。进入 `audio` 后原终端命令不再接收；
+`play` 中 Ctrl+C 或曲毕自动回 audio HOME，`synth` 中 `quit` 或 Ctrl+C 回 HOME。
 
 每条命令最多 127 个字符。Backspace 可跨自动换行删除本次输入。Page Up 和 Page Down 每次翻动最多 29 行，屏幕之前还能保留 98 行历史。回看时光标隐藏，继续输入会返回原命令行。复位会清空历史。
 
@@ -34,7 +39,9 @@
 | [rtl/keyboard](rtl/keyboard/) | PS/2 帧接收、扫描码译码、字符队列 |
 | [rtl/vga](rtl/vga/) | 字符显存、字模、光标和 VGA 扫描时序 |
 | [firmware](firmware/) | 启动汇编、链接脚本、终端驱动、命令解析和初始化镜像 |
-| [firmware/audio/audio-decoder](firmware/audio/audio-decoder/) | 实时音频合成器的裸机固件与 x86 参考实现，独立子项目；设计、构建与验收见其 [README](firmware/audio/audio-decoder/README.md) |
+| [firmware/audio](firmware/audio/) | 公共音频控制层、VGA TUI、`.data` 音色库及主机测试；最终固件同时链接下面两个引擎 |
+| [firmware/audio/audio-decoder](firmware/audio/audio-decoder/) | 完整多轨乐谱播放器与 x86 参考实现，现增加歌曲标题、整曲进度和重播复位 |
+| [firmware/audio/synth](firmware/audio/synth/) | 单旋律循环合成器、回声/detune 与全参数运行时音色；原独立渲染入口保留兼容默认 |
 | [sim](sim/) | PS/2 键盘模型、音频与乘除法单元测试、系统级自检 |
 | [build](build/) | 可直接上板的位流与 VGA 仿真截图 |
 
@@ -44,21 +51,22 @@
 
 ```sh
 vivado -mode batch -source run_simulation.tcl
+vivado -mode batch -source run_audio_sim.tcl
 vivado -mode batch -source build_board.tcl
 vivado -mode batch -source run_cpu_test.tcl
 ```
 
-三个脚本均调用 [create_project.tcl](create_project.tcl) 加载源文件。工程文件缺失时会自动创建。系统仿真通过时打印 `PASS lab12_top_test`，布线、位流生成和时序检查通过后打印 `LAB12_BITSTREAM_PASS`，生成 `build/lab12_top.bit`；乘除法单元测试通过时打印 `PASS rv32im_test`。
+脚本均调用 [create_project.tcl](create_project.tcl) 加载源文件。工程文件缺失时会自动创建。原终端系统仿真通过时打印 `PASS lab12_top_test`；`run_audio_sim.tcl` 用实际 RV32IM/VGA/PS2/audio MMIO 跑新键盘 TUI 的冒烟并打印 `PASS audio_top_test`。布线、位流生成和时序检查通过后打印 `LAB12_BITSTREAM_PASS`，生成 `build/lab12_top.bit`；乘除法单元测试通过时打印 `PASS rv32im_test`。
 
 ### 修改固件
 
-工程自带 [指令镜像](firmware/program.mem) 和 [数据镜像](firmware/data.mem)。修改 C 或汇编后，在 Linux 或 WSL 下使用 GNU Make、Python 3 和 RISC-V 裸机 GCC 重新生成两份镜像，再运行上述仿真与构建命令。
+工程自带 [指令镜像](firmware/program.mem) 和 [数据镜像](firmware/data.mem)。修改 C、汇编、乐谱或音色库后，使用 GNU Make、Python 和 RISC-V 裸机 GCC 重新生成两份镜像，再运行上述仿真与构建命令。`run_audio_sim.tcl` 与 `make -C firmware/audio test` 的主机音频测试互不替代。
 
 ```sh
 make -C firmware
 ```
 
-默认工具前缀为 `riscv64-unknown-elf-`，编译目标为 RV32I / ILP32。使用另一种工具前缀时可运行 `make -C firmware CROSS=riscv32-unknown-elf-`。
+当前默认工具前缀为 `riscv-none-elf-`，最终音频固件用 RV32IM / ILP32、`-O2 -flto`，可用 `make -C firmware CROSS=...` 覆盖前缀。
 
 ## 软硬件接口
 

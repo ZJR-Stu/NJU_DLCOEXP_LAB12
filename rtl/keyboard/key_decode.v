@@ -3,7 +3,7 @@ module key_decode(
     input wire [7:0] scan,
     output reg [7:0] key
 );
-    reg released, extended_key, left_shift, right_shift;
+    reg released, extended_key, left_shift, right_shift, ctrl;
     wire shift = left_shift | right_shift;
 
     always @(posedge clk) begin
@@ -12,9 +12,12 @@ module key_decode(
             extended_key <= 0;
             left_shift <= 0;
             right_shift <= 0;
+            ctrl <= 0;
         end else if (consume) begin
             if (!extended_key && scan == 8'h12) left_shift <= !released;
             if (!extended_key && scan == 8'h59) right_shift <= !released;
+            /* Left Ctrl is 14; right Ctrl is E0 14. Break is F0 14 (after E0). */
+            if (scan == 8'h14) ctrl <= !released;
             released <= scan == 8'hf0;
             if (scan != 8'hf0) extended_key <= scan == 8'he0;
         end
@@ -23,6 +26,9 @@ module key_decode(
     always @* begin
         key = 0;
         if (consume && !released && !extended_key) begin
+            if (ctrl) begin
+                if (scan == 8'h21) key = 8'h03; // Ctrl+C: ETX, never plain 'c'
+            end else begin
             case (scan)
                 8'h45: key = shift ? 8'h29 : 8'h30;
                 8'h16: key = shift ? 8'h21 : 8'h31;
@@ -74,8 +80,10 @@ module key_decode(
                 8'h29: key = 8'h20;
                 8'h5a: key = 8'h0d;
                 8'h66: key = 8'h08;
+                8'h76: key = 8'h1b; // Esc: cancel the sound-bank list
                 default: key = 0;
             endcase
+            end
         end
     end
 endmodule

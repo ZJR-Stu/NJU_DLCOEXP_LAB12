@@ -5,6 +5,7 @@
  * 采样率/轨数，任何一项不符即置错误码，synth_sample 输出中点静音。
  * ========================================================================== */
 #include "synth.h"
+#include "osc.h"
 #include "sequencer.h"
 #include "voice.h"
 #include "../config/active_score.h"
@@ -64,6 +65,7 @@ static u8 timbres_check(void)
 void synth_init(void)
 {
     u8 tr;
+    osc_reset();                        /* 重播从同一确定性状态开始（含噪声） */
     g_tracks = SCORE_N_TRACKS;
     g_err = score_load(&g_sv, SCORE_BLOB,
                         (u32)SCORE_BLOB_WORDS * 4u, &g_tracks);
@@ -120,4 +122,3 @@ u8 synth_sample(u32 n)
     acc += OUT_MID;
     return (u8)OUT_CLAMP(acc);
 }
-

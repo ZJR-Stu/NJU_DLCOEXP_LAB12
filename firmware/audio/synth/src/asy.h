@@ -15,7 +15,12 @@ typedef enum {
     ASY_ERR_RANGE = 2,      /* 值/增量越界，原值保持不变 */
     ASY_ERR_NULL  = 3,      /* 输出指针为空 */
     ASY_ERR_RESOURCE = 4,   /* 内嵌乐谱/音色资源校验失败 */
-    ASY_ERR_STATE = 5       /* 生命周期不允许该操作 */
+    ASY_ERR_STATE = 5,      /* 生命周期不允许该操作 */
+    ASY_ERR_DIRTY = 6,      /* 当前音色有未保存修改 */
+    ASY_ERR_FULL = 7,       /* 32 个音色槽已满 */
+    ASY_ERR_NAME = 8,       /* 名字非法或重名 */
+    ASY_ERR_RENAME = 9,     /* 已命名音色不允许重命名 */
+    ASY_ERR_TYPE = 10       /* 该字段是枚举，不能 adjust */
 } asy_status;
 
 typedef enum {

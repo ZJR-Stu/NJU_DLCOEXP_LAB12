@@ -11,6 +11,7 @@
 #include "sequencer.h"
 #include "voice.h"
 #include "params.h"
+#include "tone.h"
 #include "echo.h"
 #include "osc.h"
 #include "../config/active_score.h"
@@ -99,7 +100,8 @@ asy_status asy_init(void)
     if (!g_err)
         g_err = timbres_check() ? 0x10u : 0u;
 
-    asy_params_init();                   /* 恢复全部参数默认并提升版本 */
+    asy_params_init();                   /* 恢复全部效果参数默认并提升版本 */
+    asy_tone_legacy_reset();             /* 独立渲染默认；界面随后 asy_bank_enter */
     runtime_reset();
 
     if (!g_err) {

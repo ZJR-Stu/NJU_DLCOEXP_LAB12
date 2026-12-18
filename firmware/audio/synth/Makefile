@@ -22,7 +22,7 @@ EXE := .exe
 endif
 
 DSP_SRC    := $(wildcard src/dsp/*.c)
-CONFIG_SRC := src/config/timbres.c src/config/score_melody.c
+CONFIG_SRC := src/config/timbres.c src/config/score_melody.c src/config/tonebank.c
 RENDER_SRC := src/main_host.c $(DSP_SRC) src/hal/hal_host.c $(CONFIG_SRC)
 TEST_SRC   := tests/test_asy.c $(DSP_SRC) $(CONFIG_SRC)
 TARGET      := build/render$(EXE)
@@ -45,6 +45,9 @@ src/dsp/pitchtab.c src/dsp/detunetab.c: src/dsp/wavetable.c
 src/config/timbres.c: src/config/timbres.tmb tools/mk_timbres.py
 	python tools/mk_timbres.py src/config/timbres.tmb --out src/config
 
+src/config/tonebank.c: src/config/timbres.tmb tools/mk_tonebank.py tools/mk_timbres.py
+	python tools/mk_tonebank.py
+
 src/config/score_melody.c: data/melody/0-triangle-pluck-main.mid \
                            src/config/track_timbres_melody.txt tools/midi2score.py
 	python tools/midi2score.py --song melody --out src/config \
@@ -63,6 +66,7 @@ $(TEST_TARGET): $(TEST_SRC) $(HEADERS)
 resources:
 	python tools/mk_wavetable.py --out src/dsp
 	python tools/mk_timbres.py src/config/timbres.tmb --out src/config
+	python tools/mk_tonebank.py
 	python tools/midi2score.py --song melody --out src/config \
 	    --title "BrainiacManiac first melody loop" \
 	    --timbres-map src/config/track_timbres_melody.txt \

@@ -10,4 +10,10 @@ void term_unsigned(uint32_t value);
 void term_backspace(void);
 void term_newline(void);
 char term_read(void);
+
+/* audio 固定屏：app 行 0 == 原始终端标题栏（物理行 127），app 行 1..29
+ * == 29 行正文。进入后不回原终端；与上面的滚动终端共用同一块显存。 */
+void term_audio_begin(void);
+void term_audio_put(unsigned app_row, unsigned column, char ch, enum text_style style);
+void term_audio_cursor(unsigned app_row, unsigned column, unsigned visible);
 #endif

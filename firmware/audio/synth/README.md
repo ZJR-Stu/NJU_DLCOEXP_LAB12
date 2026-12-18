@@ -1,6 +1,8 @@
 # synth —— 单旋律循环合成器（独立子项目）
 
-本目录是 `firmware/audio/synth` 的完整独立项目：源码、工具、MIDI、生成表、链接脚本、测试都在本目录内。**不编译、不 `include`、不链接、不读取旁边的 `audio-decoder`**；所有复用都先复制到本目录并改成本项目命名。它不会修改 decoder，也**尚未接入**最终 terminal/audio 进程。
+本目录是 `firmware/audio/synth` 的独立 DSP 项目：源码、工具、MIDI、生成表、链接脚本、测试都在本目录内。**不编译、不 `include`、不链接、不读取旁边的 `audio-decoder`**；所有复用都先复制到本目录并改成本项目命名。最终 terminal/audio 集成由上一级 `firmware/audio/audio_app.c` 同时调用本目录公共 API 与 decoder，本目录的独立演示入口不参与最终链接。集成后的命令、键位、运行时 `.data` 音色库与测试见 [`../README.md`](../README.md)。
+
+> **集成更新（最终固件）**：新增 `src/dsp/tone.{c,h}`（22 个运行时音色字段、当前音符快照、32 槽工作/保存逻辑）和生成物 `src/config/tonebank.c`（18 个原库名字及 24 B 记录，32×40 B 全在可写 `.data`）。首次进入 synth 由 `asy_bank_enter()` 选择新建的方波持续音色；`new/save/切换/禁止重命名` 都在 `tone.c`。原独立 host 渲染入口仍由 `asy_init()` 的兼容默认（原 `lead-sine`）驱动，所以下面第 1～8 节的历史默认/渲染结果仍可用于回归；整曲渲染会因链接 `tonebank.c` 的实现变化而保持原 PCM（15942 项单测与两遍校验继续通过）。`make test` 还链接 `tonebank.c`；新边界测试位于上一级 `firmware/audio/tests`。
 
 设计目标仍是 lab12：RV32IM、22 050 Hz、8 位无符号 PWM、中点 128、纯整数 DSP、无浮点、无 `malloc`。
 

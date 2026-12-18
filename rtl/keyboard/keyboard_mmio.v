@@ -23,7 +23,9 @@ module keyboard_mmio(
         if (reset) after_e0 <= 0;
         else if (consume) after_e0 <= scan == 8'he0;
     assign key = consume && after_e0 && scan == 8'h7d ? 8'h80 :
-                 consume && after_e0 && scan == 8'h7a ? 8'h81 : ascii;
+                 consume && after_e0 && scan == 8'h7a ? 8'h81 :
+                 consume && after_e0 && scan == 8'h75 ? 8'h82 :
+                 consume && after_e0 && scan == 8'h72 ? 8'h83 : ascii;
 
     always @(posedge clk) begin
         if (reset) begin
